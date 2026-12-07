@@ -211,6 +211,25 @@ describe("non-pointer input", () => {
     expect(w.focusNext()).toBe(ids[0]);
   });
 
+  it("cycles backward from no focus to the last target, never leaving focus undefined", () => {
+    const w = new World(game);
+    w.start();
+    const ids = w.targetsNear().map((t) => t.id);
+    expect(ids.length).toBeGreaterThan(1);
+
+    expect(w.ui.get().focus).toBeNull();
+    expect(w.focusNext(-1)).toBe(ids[ids.length - 1]);
+    expect(w.ui.get().focus).toBe(ids[ids.length - 1]);
+
+    w.setFocus(null);
+    expect(w.focusNext(-2)).toBe(ids[ids.length - 2]);
+    expect(w.ui.get().focus).toBe(ids[ids.length - 2]);
+
+    w.setFocus(null);
+    expect(w.focusNext(1)).toBe(ids[0]);
+    expect(w.focusNext(1)).toBe(ids[1]);
+  });
+
   it("activates the focused target with its default verb", async () => {
     const w = new World(game);
     w.start();
