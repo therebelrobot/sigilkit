@@ -815,7 +815,7 @@ export class World {
       } else if (actor) {
         const there = this.tileOf(targetId);
         // The actor occupies its tile, so CLOSEST_REACHABLE stops beside it.
-        await this.walk(this.player, there);
+        await this.walk(this.player, { ...there, level: this.levelOf(targetId) });
         this.face(this.player, facingToward(this.tileOf(this.player), there));
         this.face(targetId, facingToward(there, this.tileOf(this.player)));
       }
