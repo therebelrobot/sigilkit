@@ -808,7 +808,8 @@ export class World {
 
     await this.#busy(async () => {
       if (hotspot) {
-        if (hotspot.standAt) await this.walk(this.player, hotspot.standAt);
+        if (hotspot.standAt)
+          await this.walk(this.player, { ...hotspot.standAt, ...(hotspot.level ? { level: hotspot.level } : {}) });
         const c = shapeCenter(hotspot.shape);
         const center = this.projection.screenToTile(c.x, c.y);
         this.face(this.player, hotspot.face ?? facingToward(this.tileOf(this.player), center));
