@@ -16,12 +16,29 @@ class FakeGainNode {
   }
 }
 
+class FakeBufferSource {
+  started = 0;
+  stopped = 0;
+  buffer: AudioBuffer | null = null;
+  loop = false;
+  connect<T>(destination: T): T {
+    return destination;
+  }
+  start(): void {
+    this.started++;
+  }
+  stop(): void {
+    this.stopped++;
+  }
+}
+
 class FakeAudioContext {
   static created: FakeAudioContext[] = [];
   currentTime = 0;
   state = "running";
   destination = {};
   gainNodes: FakeGainNode[] = [];
+  sources: FakeBufferSource[] = [];
   constructor() {
     FakeAudioContext.created.push(this);
   }
@@ -29,6 +46,14 @@ class FakeAudioContext {
     const gainNode = new FakeGainNode();
     this.gainNodes.push(gainNode);
     return gainNode;
+  }
+  createBufferSource(): FakeBufferSource {
+    const source = new FakeBufferSource();
+    this.sources.push(source);
+    return source;
+  }
+  decodeAudioData(): Promise<AudioBuffer> {
+    return Promise.resolve({} as AudioBuffer);
   }
   close() {
     return Promise.resolve();
@@ -108,5 +133,73 @@ describe("AudioDirector music ducking", () => {
     audio.duckMusic("weave", 0.995);
     audio.duckMusic("weave", 1);
     expect(duckGain.scheduledTargets.at(-1)).toBe(1);
+  });
+});
+
+describe("AudioDirector music requests", () => {
+  const originalAudioContext = globalThis.AudioContext;
+  const originalFetch = globalThis.fetch;
+  let pending: Map<string, (response: Response) => void>;
+
+  beforeEach(() => {
+    FakeAudioContext.created = [];
+    globalThis.AudioContext = FakeAudioContext as unknown as typeof AudioContext;
+    pending = new Map();
+    globalThis.fetch = ((url: string) => new Promise<Response>((resolve) => pending.set(url, resolve))) as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.AudioContext = originalAudioContext;
+    globalThis.fetch = originalFetch;
+  });
+
+  const newAudio = () => {
+    const world = new World(game);
+    world.start();
+    return new AudioDirector(world, { resolve: (key) => `https://audio.test/${key}` });
+  };
+  const resolveFetch = (url: string) =>
+    pending.get(url)?.({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) } as Response);
+  const sources = () => FakeAudioContext.created[0]!.sources;
+  const started = () => sources().filter((source) => source.started > 0);
+
+  it("starts only the last of two tracks whose buffers load in flight", async () => {
+    const audio = newAudio();
+    const first = audio.music("a");
+    const second = audio.music("b");
+    expect(sources()).toHaveLength(0);
+
+    resolveFetch("https://audio.test/a");
+    await first;
+    expect(started()).toHaveLength(0);
+
+    resolveFetch("https://audio.test/b");
+    await second;
+    expect(started()).toHaveLength(1);
+  });
+
+  it("does not start a pending track after music(null)", async () => {
+    const audio = newAudio();
+    const pendingTrack = audio.music("a");
+    const stop = audio.music(null);
+
+    resolveFetch("https://audio.test/a");
+    await pendingTrack;
+    await stop;
+    expect(started()).toHaveLength(0);
+  });
+
+  it("still crossfades and stops the previous track when both buffers are ready", async () => {
+    const audio = newAudio();
+    const first = audio.music("a");
+    resolveFetch("https://audio.test/a");
+    await first;
+    expect(started()).toHaveLength(1);
+
+    const second = audio.music("b");
+    resolveFetch("https://audio.test/b");
+    await second;
+    expect(started()).toHaveLength(2);
+    expect(sources()[0]!.stopped).toBe(1);
+    expect(sources()[1]!.started).toBe(1);
   });
 });

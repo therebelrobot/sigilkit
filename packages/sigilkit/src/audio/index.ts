@@ -24,6 +24,7 @@ export class AudioDirector {
   #sfx = this.ctx.createGain();
   #duck = this.ctx.createGain();
   #current: { key: string; src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  #musicRequest = 0;
   /** Active music-ducking reasons ("dialog", game-defined ones) and their gain multipliers. */
   #duckLevelByReason = new Map<string, number>();
   #scheduledDuckLevel = 1;
@@ -58,6 +59,7 @@ export class AudioDirector {
 
   async music(key: string | null): Promise<void> {
     if (this.#current?.key === key) return;
+    const request = ++this.#musicRequest;
     const now = this.ctx.currentTime;
     const fade = this.#opts.fade;
     if (this.#current) {
@@ -68,6 +70,7 @@ export class AudioDirector {
     }
     if (!key) return;
     const buffer = await this.#load(key);
+    if (request !== this.#musicRequest) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
