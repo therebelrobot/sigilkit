@@ -709,8 +709,9 @@ export class World {
       this.setFocus(null);
       return null;
     }
-    const i = ids.indexOf(this.ui.get().focus ?? "");
-    const next = ids[(i + step + ids.length) % ids.length]!;
+    const current = ids.indexOf(this.ui.get().focus ?? "");
+    const from = current < 0 ? (step < 0 ? 0 : -1) : current;
+    const next = ids[((from + step) % ids.length + ids.length) % ids.length]!;
     this.setFocus(next);
     return next;
   }
