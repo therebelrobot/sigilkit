@@ -152,6 +152,8 @@ export class World {
   #walkabilityGeneration = 0;
   /** Where each actor's current walk is headed, so it can re-plan when tiles change. */
   #walkDestinationByActor = new Map<string, Required<LevelTilePos>>();
+  /** Settles walks whose grid is about to be replaced by a room change. */
+  #roomExitResolvers = new Set<() => void>();
 
   constructor(game: GameDef, options: WorldOptions = {}) {
     // A flag can open or shut a door.
@@ -866,6 +868,16 @@ export class World {
     const destLevel = this.#levelForDestination(dest, fromLevel);
     this.events.emit("walk", { actor: id, to: { x: dest.x, y: dest.y, level: destLevel } });
     this.#walkDestinationByActor.set(id, { x: dest.x, y: dest.y, level: destLevel });
+    let roomExited = false;
+    let stopWaiting!: () => void;
+    const leftRoom = new Promise<false>((resolve) => {
+      const signal = () => {
+        roomExited = true;
+        resolve(false);
+      };
+      this.#roomExitResolvers.add(signal);
+      stopWaiting = () => this.#roomExitResolvers.delete(signal);
+    });
     const attempt = (): Promise<boolean> => {
       const walkabilityWhenStarted = this.#walkabilityGeneration;
       // The common case starts moving right away, so callers can step time immediately.
@@ -873,7 +885,9 @@ export class World {
         this.levelOf(id) === destLevel && !this.#climbs.has(id)
           ? this.#walkOnLevel(id, dest, destLevel)
           : this.#walkAcrossLevels(id, dest, destLevel, walkToken);
-      return walking.then((arrived) => {
+      return Promise.race([walking, leftRoom]).then((arrived) => {
+        // The grid this walk was using is gone; a fresh walk in the new room can take over.
+        if (roomExited) return false;
         const isCurrent = this.#walkTokenByActor.get(id) === walkToken;
         // A door shut (or opened) on the way: plan again from here, same promise for the caller.
         if (!arrived && isCurrent && this.#walkabilityGeneration !== walkabilityWhenStarted) return attempt();
@@ -881,7 +895,7 @@ export class World {
         return arrived;
       });
     };
-    return attempt();
+    return attempt().finally(stopWaiting);
   }
 
   async #walkAcrossLevels(id: string, dest: TilePos, destLevel: string, walkToken: number): Promise<boolean> {
@@ -1217,6 +1231,7 @@ export class World {
   #enter(roomId: string): void {
     const room = this.game.rooms[roomId];
     if (!room) throw new Error(`unknown room "${roomId}"`);
+    for (const resolve of [...this.#roomExitResolvers]) resolve();
     this.room = room;
     this.projection = projectionFor(room);
     const { tilemap, walkmap, layout } = tilemapFor(room);
