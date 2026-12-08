@@ -10,6 +10,7 @@ import type {
   ActorState,
   ActorView,
   DialogChoice,
+  DialogLine,
   Facing,
   FlagValue,
   GameDef,
@@ -107,6 +108,12 @@ type Target =
   | { kind: "actor"; id: string }
   | { kind: "tile"; tile: Required<LevelTilePos> };
 
+interface PendingLine {
+  line: DialogLine;
+  resolve: () => void;
+  advance: (() => void) | null;
+}
+
 /**
  * The headless game. Owns state, movement and interaction; knows nothing about
  * pixels on a screen beyond room-space coordinates, so the same World runs in a
@@ -131,6 +138,7 @@ export class World {
   #time = 0;
   #timers: { at: number; resolve: () => void }[] = [];
   #lineResolve: (() => void) | null = null;
+  #lines: PendingLine[] = [];
   #choiceResolve: ((i: number) => void) | null = null;
   #runner: ScriptRunner | null = null;
   /** The tile step each moving actor is currently taking, for interpolation. */
@@ -1101,16 +1109,40 @@ export class World {
 
   /** Show a line and wait for the UI (or autoAdvanceMs) to advance it. */
   say(speaker: string | null, text: string, tags: string[] = []): Promise<void> {
-    this.ui.set({ line: { speaker, text, tags }, choices: [] });
     return new Promise<void>((resolve) => {
-      this.#lineResolve = () => {
-        this.#lineResolve = null;
-        this.ui.set({ line: null });
-        resolve();
-      };
-      if (this.options.autoAdvanceMs !== undefined)
-        void this.wait(this.options.autoAdvanceMs).then(() => this.#lineResolve?.());
+      const pending: PendingLine = { line: { speaker, text, tags }, resolve, advance: null };
+      this.#lines.push(pending);
+      if (this.#lines.length === 1) this.#showLine(pending);
     });
+  }
+
+  #showLine(pending: PendingLine): void {
+    this.ui.set({ line: pending.line, choices: [] });
+    const advance = () => {
+      if (pending.advance !== advance) return;
+      pending.advance = null;
+      this.#lines.shift();
+      this.#lineResolve = null;
+      this.ui.set({ line: null });
+      pending.resolve();
+      const next = this.#lines[0];
+      if (next) this.#showLine(next);
+    };
+    pending.advance = advance;
+    this.#lineResolve = advance;
+    if (this.options.autoAdvanceMs !== undefined)
+      void this.wait(this.options.autoAdvanceMs).then(() => pending.advance?.());
+  }
+
+  #drainLines(): void {
+    let pending: PendingLine | undefined;
+    while ((pending = this.#lines.shift())) {
+      if (pending.advance) {
+        pending.advance = null;
+        pending.resolve();
+      }
+    }
+    this.#lineResolve = null;
   }
 
   /** UI calls this on tap/click/key while a line is showing. */
@@ -1120,6 +1152,7 @@ export class World {
 
   /** Offer choices and wait for choose(). */
   ask(choices: DialogChoice[]): Promise<number> {
+    this.#drainLines();
     this.ui.set({ choices, line: null, choiceIndex: 0 });
     return new Promise<number>((resolve) => {
       this.#choiceResolve = (i) => {
@@ -1271,7 +1304,7 @@ export class World {
     try {
       await fn();
     } finally {
-      this.ui.set({ busy: false, line: null, choices: [] });
+      this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: [] });
     }
   }
 

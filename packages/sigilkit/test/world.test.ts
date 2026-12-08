@@ -337,3 +337,98 @@ describe("isometric movement", () => {
     expect([v.facing, v.screenFacing]).toEqual(["left", "left"]);
   });
 });
+
+describe("dialog lines", () => {
+  it("shows lines said in quick succession, in order, and settles every promise", async () => {
+    const w = new World(game);
+    w.start();
+    const first = w.say("moth", "first");
+    const second = w.say("hero", "second");
+    let firstDone = false;
+    let secondDone = false;
+    void first.then(() => (firstDone = true));
+    void second.then(() => (secondDone = true));
+
+    expect(w.ui.get().line?.text).toBe("first");
+    w.advance();
+    await Promise.resolve();
+    expect(firstDone).toBe(true);
+    expect(secondDone).toBe(false);
+    expect(w.ui.get().line?.text).toBe("second");
+    w.advance();
+    await Promise.resolve();
+    expect(secondDone).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("never orphans a line when a room line and an area line overlap", async () => {
+    const overlap = defineGame({
+      ...game,
+      startRoom: "overlap",
+      rooms: {
+        overlap: {
+          id: "overlap",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: [".....", "....."],
+          areamap: ["  AAA", "     "],
+          areas: [{ id: "nook", key: "A", onEnter: ({ world }) => world.say(null, "cozy") }],
+          entries: { start: { at: { x: 0, y: 1 } } },
+          onEnter: ({ world }) => world.say(null, "arrived"),
+          hotspots: [],
+        },
+      },
+    });
+    const w = new World(overlap);
+    w.start();
+    expect(w.ui.get().line?.text).toBe("arrived");
+
+    const walking = w.walk("hero", { x: 3, y: 0 });
+    await run(w, walking, 2000);
+    expect(w.ui.get().line?.text).toBe("arrived");
+    w.advance();
+    await Promise.resolve();
+    expect(w.ui.get().line?.text).toBe("cozy");
+    w.advance();
+    await Promise.resolve();
+    expect(w.ui.get().line).toBeNull();
+    expect(w.ui.get().busy).toBe(false);
+  });
+
+  it("settles a pending line when choices take over the dialog", async () => {
+    const w = new World(game);
+    w.start();
+    const line = w.say("moth", "before");
+    let done = false;
+    void line.then(() => (done = true));
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    w.choose(1);
+    expect(await picked).toBe(1);
+    await Promise.resolve();
+    expect(done).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("keeps an autoAdvance timer from advancing a later line early", async () => {
+    const w = new World(game, { autoAdvanceMs: 100 });
+    w.start();
+    const first = w.say("moth", "first");
+    w.update(50);
+    await Promise.resolve();
+    w.advance();
+    await Promise.resolve();
+    await first;
+
+    const second = w.say("moth", "second");
+    let done = false;
+    void second.then(() => (done = true));
+    w.update(64);
+    await Promise.resolve();
+    expect(done).toBe(false);
+    expect(w.ui.get().line?.text).toBe("second");
+    w.update(64);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toBe(true);
+  });
+});
