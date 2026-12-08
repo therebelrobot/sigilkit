@@ -432,3 +432,72 @@ describe("dialog lines", () => {
     expect(done).toBe(true);
   });
 });
+
+describe("room changes during a walk", () => {
+  const corridor = defineGame({
+    ...game,
+    startRoom: "hall",
+    rooms: {
+      hall: {
+        id: "hall",
+        projection: "orthogonal",
+        tile: { width: 16, height: 16 },
+        walkmap: [".........."],
+        entries: { start: { at: { x: 0, y: 0 } } },
+        hotspots: [],
+      },
+      attic: { ...game.rooms.meadow!, id: "attic" },
+    },
+  });
+
+  it("settles an in-flight walk when goto changes the room", async () => {
+    const w = new World(corridor);
+    w.start();
+    const walking = w.walk("hero", { x: 8, y: 0 });
+    w.update(16);
+    await w.goto("attic");
+    expect(await run(w, walking, 2000)).toBe(false);
+    expect(w.state.room).toBe("attic");
+  });
+
+  it("clears busy when an area's onEnter changes rooms mid-interaction", async () => {
+    let w: World;
+    const transition = defineGame({
+      ...game,
+      startRoom: "hall",
+      rooms: {
+        hall: {
+          id: "hall",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: [".........."],
+          areamap: ["  AA      "],
+          areas: [{ id: "trap", key: "A", onEnter: async () => { await w.goto("attic"); } }],
+          entries: { start: { at: { x: 0, y: 0 } } },
+          hotspots: [
+            {
+              id: "spot",
+              name: "spot",
+              shape: { rect: [64, 0, 16, 16] },
+              standAt: { x: 5, y: 0 },
+              verbs: { look: () => {} },
+            },
+          ],
+        },
+        attic: { ...game.rooms.meadow!, id: "attic" },
+      },
+    });
+    w = new World(transition);
+    w.start();
+    let settled = false;
+    void w.interact("spot", "look").then(() => { settled = true; });
+    for (let t = 0; t < 2000 && !settled; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(settled).toBe(true);
+    expect(w.state.room).toBe("attic");
+    expect(w.ui.get().busy).toBe(false);
+  });
+});
