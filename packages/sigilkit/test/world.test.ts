@@ -409,6 +409,84 @@ describe("dialog lines", () => {
     expect(w.ui.get().line).toBeNull();
   });
 
+  it("queues lines said while a choice menu is open and shows them in order after a pick", async () => {
+    const w = new World(game);
+    w.start();
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    const first = w.say("moth", "one");
+    const second = w.say("moth", "two");
+    let firstDone = false;
+    let secondDone = false;
+    void first.then(() => (firstDone = true));
+    void second.then(() => (secondDone = true));
+
+    expect(w.ui.get().choices.map((c) => c.text)).toEqual(["a", "b"]);
+    expect(w.ui.get().line).toBeNull();
+
+    w.choose(1);
+    expect(await picked).toBe(1);
+    await Promise.resolve();
+    expect(w.ui.get().choices).toEqual([]);
+    expect(w.ui.get().line?.text).toBe("one");
+    expect(firstDone).toBe(false);
+    expect(secondDone).toBe(false);
+
+    w.advance();
+    await Promise.resolve();
+    expect(firstDone).toBe(true);
+    expect(w.ui.get().line?.text).toBe("two");
+    w.advance();
+    await Promise.resolve();
+    expect(secondDone).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("keeps choices intact when an area onEnter line arrives mid-question", async () => {
+    const overlap = defineGame({
+      ...game,
+      startRoom: "overlap",
+      rooms: {
+        overlap: {
+          id: "overlap",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: [".....", "....."],
+          areamap: ["  AAA", "     "],
+          areas: [{ id: "nook", key: "A", onEnter: ({ world }) => world.say(null, "cozy") }],
+          entries: { start: { at: { x: 0, y: 1 } } },
+          hotspots: [],
+        },
+      },
+    });
+    const w = new World(overlap, { autoAdvanceMs: 1000 });
+    w.start();
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    void w.walk("hero", { x: 3, y: 0 });
+    for (let t = 0; t < 2000; t += 16) {
+      const at = w.tileOf("hero");
+      if (at.x === 3 && at.y === 0) break;
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(w.tileOf("hero")).toEqual({ x: 3, y: 0 });
+    expect(w.ui.get().choices.map((c) => c.text)).toEqual(["a", "b"]);
+    expect(w.ui.get().line).toBeNull();
+
+    let settled = false;
+    void picked.then(() => (settled = true));
+    w.choose(1);
+    await Promise.resolve();
+    expect(settled).toBe(true);
+    expect(await picked).toBe(1);
+    expect(w.ui.get().choices).toEqual([]);
+    expect(w.ui.get().line?.text).toBe("cozy");
+
+    w.advance();
+    await Promise.resolve();
+    expect(w.ui.get().line).toBeNull();
+  });
+
   it("keeps an autoAdvance timer from advancing a later line early", async () => {
     const w = new World(game, { autoAdvanceMs: 100 });
     w.start();

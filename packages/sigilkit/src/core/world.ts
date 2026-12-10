@@ -1128,7 +1128,7 @@ export class World {
     return new Promise<void>((resolve) => {
       const pending: PendingLine = { line: { speaker, text, tags }, resolve, advance: null };
       this.#lines.push(pending);
-      if (this.#lines.length === 1) this.#showLine(pending);
+      if (this.#lines.length === 1 && !this.ui.get().choices.length) this.#showLine(pending);
     });
   }
 
@@ -1174,6 +1174,8 @@ export class World {
       this.#choiceResolve = (i) => {
         this.#choiceResolve = null;
         this.ui.set({ choices: [] });
+        const next = this.#lines[0];
+        if (next && !next.advance) this.#showLine(next);
         resolve(i);
       };
     });
