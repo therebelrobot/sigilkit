@@ -501,3 +501,119 @@ describe("room changes during a walk", () => {
     expect(w.ui.get().busy).toBe(false);
   });
 });
+
+describe("room entry busy", () => {
+  const entryGame = defineGame({
+    ...game,
+    startRoom: "entry-a",
+    rooms: {
+      ...game.rooms,
+      "entry-a": {
+        id: "entry-a",
+        projection: "orthogonal",
+        tile: { width: 16, height: 16 },
+        walkmap: ["...."],
+        entries: { start: { at: { x: 0, y: 0 } } },
+        hotspots: [],
+      },
+      "entry-b": {
+        id: "entry-b",
+        projection: "orthogonal",
+        tile: { width: 16, height: 16 },
+        walkmap: ["...."],
+        entries: { start: { at: { x: 0, y: 0 } } },
+        onEnter: async ({ world }) => {
+          await world.wait(100);
+          world.setFlag("entry_done", true);
+        },
+        hotspots: [
+          {
+            id: "lever",
+            name: "Lever",
+            shape: { rect: [0, 0, 16, 16] },
+            verbs: { look: ({ world }) => world.setFlag("early_click", true) },
+          },
+        ],
+      },
+    },
+  });
+
+  it("keeps the world busy while a goto entry handler runs", async () => {
+    const w = new World(entryGame, { autoAdvanceMs: 10 });
+    w.start();
+    let done = false;
+    const entered = w.goto("entry-b");
+    void entered.then(() => (done = true));
+
+    w.update(16);
+    await Promise.resolve();
+    expect(w.room.id).toBe("entry-b");
+    expect(w.ui.get().busy).toBe(true);
+    expect(w.flag("early_click")).toBeUndefined();
+
+    void w.activate({ x: 4, y: 4 }, "look");
+    await Promise.resolve();
+    expect(w.flag("early_click")).toBeUndefined();
+
+    for (let t = 0; t < 2000 && !done; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    await entered;
+    expect(w.flag("entry_done")).toBe(true);
+    expect(w.ui.get().busy).toBe(false);
+
+    await run(w, w.activate({ x: 4, y: 4 }, "look"));
+    expect(w.flag("early_click")).toBe(true);
+  });
+
+  it("does not clear a pending choice when goto nests a busy guard", async () => {
+    let w: World;
+    const nested = defineGame({
+      ...entryGame,
+      startRoom: "entry-a",
+      rooms: {
+        ...entryGame.rooms,
+        "entry-a": {
+          ...entryGame.rooms["entry-a"]!,
+          hotspots: [
+            {
+              id: "portal",
+              name: "Portal",
+              shape: { rect: [0, 0, 16, 16] },
+              verbs: {
+                look: async ({ world }) => {
+                  const picked = world.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+                  await world.goto("entry-b");
+                  world.setFlag("picked", await picked);
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    w = new World(nested);
+    w.start();
+
+    let settled = false;
+    void w.activate({ x: 4, y: 4 }, "look").then(() => (settled = true));
+    for (let t = 0; t < 2000 && !settled; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(w.room.id).toBe("entry-b");
+    expect(w.ui.get().choices.length).toBe(2);
+    w.choose(1);
+    for (let t = 0; t < 2000 && !settled; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(settled).toBe(true);
+    expect(w.flag("picked")).toBe(1);
+    expect(w.ui.get().busy).toBe(false);
+  });
+});

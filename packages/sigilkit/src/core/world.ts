@@ -162,6 +162,8 @@ export class World {
   #walkDestinationByActor = new Map<string, Required<LevelTilePos>>();
   /** Settles walks whose grid is about to be replaced by a room change. */
   #roomExitResolvers = new Set<() => void>();
+  /** Nested busy guards: only the outermost one releases the UI to the player. */
+  #busyDepth = 0;
 
   constructor(game: GameDef, options: WorldOptions = {}) {
     // A flag can open or shut a door.
@@ -1197,7 +1199,8 @@ export class World {
     else delete player.level;
     this.state.room = roomId;
     this.#enter(roomId);
-    if (room.onEnter) await this.runHandler(room.onEnter, { world: this, target: roomId, verb: "enter" });
+    const onEnter = room.onEnter;
+    if (onEnter) await this.#busy(() => this.runHandler(onEnter, { world: this, target: roomId, verb: "enter" }));
   }
 
   give(item: string): void {
@@ -1315,11 +1318,12 @@ export class World {
   }
 
   async #busy(fn: () => Promise<void>): Promise<void> {
-    this.ui.set({ busy: true });
+    const outermost = ++this.#busyDepth === 1;
+    if (outermost) this.ui.set({ busy: true });
     try {
       await fn();
     } finally {
-      this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: [] });
+      if (--this.#busyDepth === 0) this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: [] });
     }
   }
 
