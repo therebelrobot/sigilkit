@@ -30,6 +30,7 @@ export class InkRunner implements ScriptRunner {
   #prefix: string;
   #resolveSpeaker: (name: string) => string | null;
   #ctx: ScriptContext | null = null;
+  #runQueue: Promise<void> = Promise.resolve();
 
   constructor(world: World, json: InkJson, options: InkRunnerOptions = {}) {
     this.#world = world;
@@ -50,8 +51,14 @@ export class InkRunner implements ScriptRunner {
   }
 
   async run(path: string, ctx: ScriptContext): Promise<void> {
-    this.#ctx = ctx;
+    const previous = this.#runQueue;
+    let release!: () => void;
+    this.#runQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
     try {
+      this.#ctx = ctx;
       this.story.ChoosePathString(path);
       for (;;) {
         while (this.story.canContinue) {
@@ -66,6 +73,7 @@ export class InkRunner implements ScriptRunner {
       }
     } finally {
       this.#ctx = null;
+      release();
     }
   }
 
