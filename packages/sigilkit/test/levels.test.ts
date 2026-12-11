@@ -431,3 +431,73 @@ describe("character height and clearance", () => {
   });
 });
 
+describe("hotspot standAt levels", () => {
+  const standRoom: RoomDef = {
+    id: "stand",
+    projection: "isometric",
+    directions: 8,
+    tile: { width: 32, height: 16 },
+    walkmap: [".......", ".......", ".......", "......."],
+    levels: [{ id: "upper", elevation: 24, walkmap: ["       ", " ..... ", " ......", "       "] }],
+    stairs: [{ to: "upper", steps: [{ x: 6, y: 3 }], top: { x: 6, y: 2 } }],
+    entries: { start: { at: { x: 0, y: 3 } } },
+    hotspots: [
+      {
+        id: "ledge", name: "ledge", shape: { rect: [0, 0, 32, 32] },
+        standAt: { x: 2, y: 1 }, level: "upper",
+        verbs: { look: ({ world }) => world.setFlag("lookedOn", world.levelOf("hero")) },
+      },
+      {
+        id: "porch", name: "porch", shape: { rect: [0, 0, 32, 32] },
+        standAt: { x: 1, y: 2 }, level: "ground",
+        verbs: { look: ({ world }) => world.setFlag("porchOn", world.levelOf("hero")) },
+      },
+      {
+        id: "bench", name: "bench", shape: { rect: [0, 0, 32, 32] },
+        standAt: { x: 1, y: 1 },
+        verbs: { look: ({ world }) => world.setFlag("benchOn", world.levelOf("hero")) },
+      },
+    ],
+  };
+
+  const standGame = defineGame({
+    title: "stand",
+    resolution: { width: 320, height: 180 },
+    player: "hero",
+    startRoom: "stand",
+    actors: { hero: { name: "Hero", sprite: "hero", speed: 8, height: 24 } },
+    rooms: { stand: standRoom },
+  });
+
+  const started = () => {
+    const world = new World(standGame, { autoAdvanceMs: 1 });
+    world.start();
+    return world;
+  };
+
+  it("walks to a hotspot's declared level even when its stand tile is walkable on both floors", async () => {
+    const world = started();
+    await runUntilSettled(world, world.interact("ledge", "look"));
+    expect(world.tileOf("hero")).toEqual({ x: 2, y: 1 });
+    expect(world.levelOf("hero")).toBe("upper");
+    expect(world.flag("lookedOn")).toBe("upper");
+  });
+
+  it("descends to a hotspot's declared level from another floor", async () => {
+    const world = started();
+    world.place("hero", { x: 6, y: 2, level: "upper" });
+    await runUntilSettled(world, world.interact("porch", "look"));
+    expect(world.tileOf("hero")).toEqual({ x: 1, y: 2 });
+    expect(world.levelOf("hero")).toBe("ground");
+    expect(world.flag("porchOn")).toBe("ground");
+  });
+
+  it("keeps the current behaviour for hotspots without a level", async () => {
+    const world = started();
+    await runUntilSettled(world, world.interact("bench", "look"));
+    expect(world.tileOf("hero")).toEqual({ x: 1, y: 1 });
+    expect(world.levelOf("hero")).toBe("ground");
+    expect(world.flag("benchOn")).toBe("ground");
+  });
+});
+

@@ -211,6 +211,25 @@ describe("non-pointer input", () => {
     expect(w.focusNext()).toBe(ids[0]);
   });
 
+  it("cycles backward from no focus to the last target, never leaving focus undefined", () => {
+    const w = new World(game);
+    w.start();
+    const ids = w.targetsNear().map((t) => t.id);
+    expect(ids.length).toBeGreaterThan(1);
+
+    expect(w.ui.get().focus).toBeNull();
+    expect(w.focusNext(-1)).toBe(ids[ids.length - 1]);
+    expect(w.ui.get().focus).toBe(ids[ids.length - 1]);
+
+    w.setFocus(null);
+    expect(w.focusNext(-2)).toBe(ids[ids.length - 2]);
+    expect(w.ui.get().focus).toBe(ids[ids.length - 2]);
+
+    w.setFocus(null);
+    expect(w.focusNext(1)).toBe(ids[0]);
+    expect(w.focusNext(1)).toBe(ids[1]);
+  });
+
   it("activates the focused target with its default verb", async () => {
     const w = new World(game);
     w.start();
@@ -316,5 +335,363 @@ describe("isometric movement", () => {
     w.face("hero", "left");
     const v = w.actorViews().find((v) => v.id === "hero")!;
     expect([v.facing, v.screenFacing]).toEqual(["left", "left"]);
+  });
+});
+
+describe("dialog lines", () => {
+  it("shows lines said in quick succession, in order, and settles every promise", async () => {
+    const w = new World(game);
+    w.start();
+    const first = w.say("moth", "first");
+    const second = w.say("hero", "second");
+    let firstDone = false;
+    let secondDone = false;
+    void first.then(() => (firstDone = true));
+    void second.then(() => (secondDone = true));
+
+    expect(w.ui.get().line?.text).toBe("first");
+    w.advance();
+    await Promise.resolve();
+    expect(firstDone).toBe(true);
+    expect(secondDone).toBe(false);
+    expect(w.ui.get().line?.text).toBe("second");
+    w.advance();
+    await Promise.resolve();
+    expect(secondDone).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("never orphans a line when a room line and an area line overlap", async () => {
+    const overlap = defineGame({
+      ...game,
+      startRoom: "overlap",
+      rooms: {
+        overlap: {
+          id: "overlap",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: [".....", "....."],
+          areamap: ["  AAA", "     "],
+          areas: [{ id: "nook", key: "A", onEnter: ({ world }) => world.say(null, "cozy") }],
+          entries: { start: { at: { x: 0, y: 1 } } },
+          onEnter: ({ world }) => world.say(null, "arrived"),
+          hotspots: [],
+        },
+      },
+    });
+    const w = new World(overlap);
+    w.start();
+    expect(w.ui.get().line?.text).toBe("arrived");
+
+    const walking = w.walk("hero", { x: 3, y: 0 });
+    await run(w, walking, 2000);
+    expect(w.ui.get().line?.text).toBe("arrived");
+    w.advance();
+    await Promise.resolve();
+    expect(w.ui.get().line?.text).toBe("cozy");
+    w.advance();
+    await Promise.resolve();
+    expect(w.ui.get().line).toBeNull();
+    expect(w.ui.get().busy).toBe(false);
+  });
+
+  it("settles a pending line when choices take over the dialog", async () => {
+    const w = new World(game);
+    w.start();
+    const line = w.say("moth", "before");
+    let done = false;
+    void line.then(() => (done = true));
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    w.choose(1);
+    expect(await picked).toBe(1);
+    await Promise.resolve();
+    expect(done).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("queues lines said while a choice menu is open and shows them in order after a pick", async () => {
+    const w = new World(game);
+    w.start();
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    const first = w.say("moth", "one");
+    const second = w.say("moth", "two");
+    let firstDone = false;
+    let secondDone = false;
+    void first.then(() => (firstDone = true));
+    void second.then(() => (secondDone = true));
+
+    expect(w.ui.get().choices.map((c) => c.text)).toEqual(["a", "b"]);
+    expect(w.ui.get().line).toBeNull();
+
+    w.choose(1);
+    expect(await picked).toBe(1);
+    await Promise.resolve();
+    expect(w.ui.get().choices).toEqual([]);
+    expect(w.ui.get().line?.text).toBe("one");
+    expect(firstDone).toBe(false);
+    expect(secondDone).toBe(false);
+
+    w.advance();
+    await Promise.resolve();
+    expect(firstDone).toBe(true);
+    expect(w.ui.get().line?.text).toBe("two");
+    w.advance();
+    await Promise.resolve();
+    expect(secondDone).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("keeps choices intact when an area onEnter line arrives mid-question", async () => {
+    const overlap = defineGame({
+      ...game,
+      startRoom: "overlap",
+      rooms: {
+        overlap: {
+          id: "overlap",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: [".....", "....."],
+          areamap: ["  AAA", "     "],
+          areas: [{ id: "nook", key: "A", onEnter: ({ world }) => world.say(null, "cozy") }],
+          entries: { start: { at: { x: 0, y: 1 } } },
+          hotspots: [],
+        },
+      },
+    });
+    const w = new World(overlap, { autoAdvanceMs: 1000 });
+    w.start();
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    void w.walk("hero", { x: 3, y: 0 });
+    for (let t = 0; t < 2000; t += 16) {
+      const at = w.tileOf("hero");
+      if (at.x === 3 && at.y === 0) break;
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(w.tileOf("hero")).toEqual({ x: 3, y: 0 });
+    expect(w.ui.get().choices.map((c) => c.text)).toEqual(["a", "b"]);
+    expect(w.ui.get().line).toBeNull();
+
+    let settled = false;
+    void picked.then(() => (settled = true));
+    w.choose(1);
+    await Promise.resolve();
+    expect(settled).toBe(true);
+    expect(await picked).toBe(1);
+    expect(w.ui.get().choices).toEqual([]);
+    expect(w.ui.get().line?.text).toBe("cozy");
+
+    w.advance();
+    await Promise.resolve();
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("keeps an autoAdvance timer from advancing a later line early", async () => {
+    const w = new World(game, { autoAdvanceMs: 100 });
+    w.start();
+    const first = w.say("moth", "first");
+    w.update(50);
+    await Promise.resolve();
+    w.advance();
+    await Promise.resolve();
+    await first;
+
+    const second = w.say("moth", "second");
+    let done = false;
+    void second.then(() => (done = true));
+    w.update(64);
+    await Promise.resolve();
+    expect(done).toBe(false);
+    expect(w.ui.get().line?.text).toBe("second");
+    w.update(64);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(done).toBe(true);
+  });
+});
+
+describe("room changes during a walk", () => {
+  const corridor = defineGame({
+    ...game,
+    startRoom: "hall",
+    rooms: {
+      hall: {
+        id: "hall",
+        projection: "orthogonal",
+        tile: { width: 16, height: 16 },
+        walkmap: [".........."],
+        entries: { start: { at: { x: 0, y: 0 } } },
+        hotspots: [],
+      },
+      attic: { ...game.rooms.meadow!, id: "attic" },
+    },
+  });
+
+  it("settles an in-flight walk when goto changes the room", async () => {
+    const w = new World(corridor);
+    w.start();
+    const walking = w.walk("hero", { x: 8, y: 0 });
+    w.update(16);
+    await w.goto("attic");
+    expect(await run(w, walking, 2000)).toBe(false);
+    expect(w.state.room).toBe("attic");
+  });
+
+  it("clears busy when an area's onEnter changes rooms mid-interaction", async () => {
+    let w: World;
+    const transition = defineGame({
+      ...game,
+      startRoom: "hall",
+      rooms: {
+        hall: {
+          id: "hall",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: [".........."],
+          areamap: ["  AA      "],
+          areas: [{ id: "trap", key: "A", onEnter: async () => { await w.goto("attic"); } }],
+          entries: { start: { at: { x: 0, y: 0 } } },
+          hotspots: [
+            {
+              id: "spot",
+              name: "spot",
+              shape: { rect: [64, 0, 16, 16] },
+              standAt: { x: 5, y: 0 },
+              verbs: { look: () => {} },
+            },
+          ],
+        },
+        attic: { ...game.rooms.meadow!, id: "attic" },
+      },
+    });
+    w = new World(transition);
+    w.start();
+    let settled = false;
+    void w.interact("spot", "look").then(() => { settled = true; });
+    for (let t = 0; t < 2000 && !settled; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(settled).toBe(true);
+    expect(w.state.room).toBe("attic");
+    expect(w.ui.get().busy).toBe(false);
+  });
+});
+
+describe("room entry busy", () => {
+  const entryGame = defineGame({
+    ...game,
+    startRoom: "entry-a",
+    rooms: {
+      ...game.rooms,
+      "entry-a": {
+        id: "entry-a",
+        projection: "orthogonal",
+        tile: { width: 16, height: 16 },
+        walkmap: ["...."],
+        entries: { start: { at: { x: 0, y: 0 } } },
+        hotspots: [],
+      },
+      "entry-b": {
+        id: "entry-b",
+        projection: "orthogonal",
+        tile: { width: 16, height: 16 },
+        walkmap: ["...."],
+        entries: { start: { at: { x: 0, y: 0 } } },
+        onEnter: async ({ world }) => {
+          await world.wait(100);
+          world.setFlag("entry_done", true);
+        },
+        hotspots: [
+          {
+            id: "lever",
+            name: "Lever",
+            shape: { rect: [0, 0, 16, 16] },
+            verbs: { look: ({ world }) => world.setFlag("early_click", true) },
+          },
+        ],
+      },
+    },
+  });
+
+  it("keeps the world busy while a goto entry handler runs", async () => {
+    const w = new World(entryGame, { autoAdvanceMs: 10 });
+    w.start();
+    let done = false;
+    const entered = w.goto("entry-b");
+    void entered.then(() => (done = true));
+
+    w.update(16);
+    await Promise.resolve();
+    expect(w.room.id).toBe("entry-b");
+    expect(w.ui.get().busy).toBe(true);
+    expect(w.flag("early_click")).toBeUndefined();
+
+    void w.activate({ x: 4, y: 4 }, "look");
+    await Promise.resolve();
+    expect(w.flag("early_click")).toBeUndefined();
+
+    for (let t = 0; t < 2000 && !done; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    await entered;
+    expect(w.flag("entry_done")).toBe(true);
+    expect(w.ui.get().busy).toBe(false);
+
+    await run(w, w.activate({ x: 4, y: 4 }, "look"));
+    expect(w.flag("early_click")).toBe(true);
+  });
+
+  it("does not clear a pending choice when goto nests a busy guard", async () => {
+    let w: World;
+    const nested = defineGame({
+      ...entryGame,
+      startRoom: "entry-a",
+      rooms: {
+        ...entryGame.rooms,
+        "entry-a": {
+          ...entryGame.rooms["entry-a"]!,
+          hotspots: [
+            {
+              id: "portal",
+              name: "Portal",
+              shape: { rect: [0, 0, 16, 16] },
+              verbs: {
+                look: async ({ world }) => {
+                  const picked = world.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+                  await world.goto("entry-b");
+                  world.setFlag("picked", await picked);
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    w = new World(nested);
+    w.start();
+
+    let settled = false;
+    void w.activate({ x: 4, y: 4 }, "look").then(() => (settled = true));
+    for (let t = 0; t < 2000 && !settled; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(w.room.id).toBe("entry-b");
+    expect(w.ui.get().choices.length).toBe(2);
+    w.choose(1);
+    for (let t = 0; t < 2000 && !settled; t += 16) {
+      w.update(16);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(settled).toBe(true);
+    expect(w.flag("picked")).toBe(1);
+    expect(w.ui.get().busy).toBe(false);
   });
 });

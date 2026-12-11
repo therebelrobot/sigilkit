@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defineGame, World } from "../src/core/index";
-import { GamepadController, type PadSnapshot } from "../src/input/index";
+import { GamepadController, startKeyboard, type PadSnapshot } from "../src/input/index";
 
 const game = defineGame({
   title: "t",
@@ -76,5 +76,144 @@ describe("GamepadController", () => {
     await frames(w, ctl, pad(), 1);
     await frames(w, ctl, pad({ a: 1 }), 1);
     expect(await picked).toBe(1);
+  });
+});
+
+class KeyEvent extends Event {
+  key: string;
+  repeat = false;
+  shiftKey = false;
+  constructor(type: string, key: string) {
+    super(type);
+    this.key = key;
+  }
+}
+
+const keyGame = defineGame({
+  title: "keys",
+  resolution: { width: 320, height: 180 },
+  player: "hero",
+  startRoom: "r",
+  actors: { hero: { name: "Hero", sprite: "hero", speed: 10 } },
+  rooms: {
+    r: {
+      id: "r",
+      projection: "orthogonal",
+      tile: { width: 16, height: 16 },
+      walkmap: ["..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", "..........", ".........."],
+      entries: { mid: { at: { x: 5, y: 14 } } },
+      hotspots: [],
+    },
+  },
+});
+
+function keyboardHarness(options: Parameters<typeof startKeyboard>[1] = {}) {
+  const target = new EventTarget();
+  let raf: (() => void) | null = null;
+  const originalRaf = globalThis.requestAnimationFrame;
+  const originalCaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+    raf = cb as () => void;
+    return 1;
+  }) as typeof requestAnimationFrame;
+  globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame;
+  const w = new World(keyGame);
+  w.start();
+  const driver = startKeyboard(w, options, target as unknown as Window);
+  return {
+    w,
+    key: (type: string, k: string) => target.dispatchEvent(new KeyEvent(type, k)),
+    frames: async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        w.update(16);
+        raf?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+    },
+    stop: () => {
+      driver.stop();
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCaf;
+    },
+  };
+}
+
+describe("startKeyboard", () => {
+  it("keeps walking until the last key bound to the action is released", async () => {
+    const h = keyboardHarness();
+    try {
+      expect(h.w.tileOf("hero")).toEqual({ x: 5, y: 14 });
+      h.key("keydown", "ArrowUp");
+      await h.frames(20);
+      const firstY = h.w.tileOf("hero").y;
+      expect(firstY).toBeLessThan(14);
+
+      h.key("keydown", "w");
+      await h.frames(1);
+      h.key("keyup", "w");
+      await h.frames(20);
+      const afterRelease = h.w.tileOf("hero").y;
+      await h.frames(40);
+      expect(h.w.tileOf("hero").y).toBeLessThan(afterRelease);
+
+      h.key("keyup", "ArrowUp");
+      await h.frames(40);
+      const stoppedY = h.w.tileOf("hero").y;
+      await h.frames(40);
+      expect(h.w.tileOf("hero").y).toBe(stoppedY);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it("moves the choice cursor only on the first press while a bound key is held", async () => {
+    const h = keyboardHarness();
+    try {
+      const picked = h.w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }, { index: 2, text: "c" }]);
+      h.key("keydown", "ArrowDown");
+      await h.frames(1);
+      expect(h.w.ui.get().choiceIndex).toBe(1);
+
+      h.key("keydown", "s");
+      await h.frames(1);
+      h.key("keyup", "s");
+      await h.frames(1);
+      h.key("keydown", "s");
+      await h.frames(1);
+      expect(h.w.ui.get().choiceIndex).toBe(1);
+
+      h.key("keyup", "ArrowDown");
+      h.key("keyup", "s");
+      h.key("keydown", "s");
+      await h.frames(1);
+      expect(h.w.ui.get().choiceIndex).toBe(2);
+      h.w.choose(2);
+      expect(await picked).toBe(2);
+    } finally {
+      h.stop();
+    }
+  });
+
+  it("honours multiple custom bindings for one action", async () => {
+    const h = keyboardHarness({ bindings: { up: ["i", "k"] } });
+    try {
+      h.key("keydown", "i");
+      await h.frames(20);
+      const firstY = h.w.tileOf("hero").y;
+      expect(firstY).toBeLessThan(14);
+
+      h.key("keydown", "k");
+      await h.frames(1);
+      h.key("keyup", "k");
+      await h.frames(20);
+      const afterRelease = h.w.tileOf("hero").y;
+      await h.frames(40);
+      expect(h.w.tileOf("hero").y).toBeLessThan(afterRelease);
+
+      h.key("keyup", "i");
+    } finally {
+      h.stop();
+    }
   });
 });

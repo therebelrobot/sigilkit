@@ -10,6 +10,7 @@ import type {
   ActorState,
   ActorView,
   DialogChoice,
+  DialogLine,
   Facing,
   FlagValue,
   GameDef,
@@ -107,6 +108,12 @@ type Target =
   | { kind: "actor"; id: string }
   | { kind: "tile"; tile: Required<LevelTilePos> };
 
+interface PendingLine {
+  line: DialogLine;
+  resolve: () => void;
+  advance: (() => void) | null;
+}
+
 /**
  * The headless game. Owns state, movement and interaction; knows nothing about
  * pixels on a screen beyond room-space coordinates, so the same World runs in a
@@ -131,6 +138,7 @@ export class World {
   #time = 0;
   #timers: { at: number; resolve: () => void }[] = [];
   #lineResolve: (() => void) | null = null;
+  #lines: PendingLine[] = [];
   #choiceResolve: ((i: number) => void) | null = null;
   #runner: ScriptRunner | null = null;
   /** The tile step each moving actor is currently taking, for interpolation. */
@@ -152,6 +160,10 @@ export class World {
   #walkabilityGeneration = 0;
   /** Where each actor's current walk is headed, so it can re-plan when tiles change. */
   #walkDestinationByActor = new Map<string, Required<LevelTilePos>>();
+  /** Settles walks whose grid is about to be replaced by a room change. */
+  #roomExitResolvers = new Set<() => void>();
+  /** Nested busy guards: only the outermost one releases the UI to the player. */
+  #busyDepth = 0;
 
   constructor(game: GameDef, options: WorldOptions = {}) {
     // A flag can open or shut a door.
@@ -709,8 +721,9 @@ export class World {
       this.setFocus(null);
       return null;
     }
-    const i = ids.indexOf(this.ui.get().focus ?? "");
-    const next = ids[(i + step + ids.length) % ids.length]!;
+    const current = ids.indexOf(this.ui.get().focus ?? "");
+    const from = current < 0 ? (step < 0 ? 0 : -1) : current;
+    const next = ids[((from + step) % ids.length + ids.length) % ids.length]!;
     this.setFocus(next);
     return next;
   }
@@ -807,14 +820,15 @@ export class World {
 
     await this.#busy(async () => {
       if (hotspot) {
-        if (hotspot.standAt) await this.walk(this.player, hotspot.standAt);
+        if (hotspot.standAt)
+          await this.walk(this.player, { ...hotspot.standAt, ...(hotspot.level ? { level: hotspot.level } : {}) });
         const c = shapeCenter(hotspot.shape);
         const center = this.projection.screenToTile(c.x, c.y);
         this.face(this.player, hotspot.face ?? facingToward(this.tileOf(this.player), center));
       } else if (actor) {
         const there = this.tileOf(targetId);
         // The actor occupies its tile, so CLOSEST_REACHABLE stops beside it.
-        await this.walk(this.player, there);
+        await this.walk(this.player, { ...there, level: this.levelOf(targetId) });
         this.face(this.player, facingToward(this.tileOf(this.player), there));
         this.face(targetId, facingToward(there, this.tileOf(this.player)));
       }
@@ -864,6 +878,16 @@ export class World {
     const destLevel = this.#levelForDestination(dest, fromLevel);
     this.events.emit("walk", { actor: id, to: { x: dest.x, y: dest.y, level: destLevel } });
     this.#walkDestinationByActor.set(id, { x: dest.x, y: dest.y, level: destLevel });
+    let roomExited = false;
+    let stopWaiting!: () => void;
+    const leftRoom = new Promise<false>((resolve) => {
+      const signal = () => {
+        roomExited = true;
+        resolve(false);
+      };
+      this.#roomExitResolvers.add(signal);
+      stopWaiting = () => this.#roomExitResolvers.delete(signal);
+    });
     const attempt = (): Promise<boolean> => {
       const walkabilityWhenStarted = this.#walkabilityGeneration;
       // The common case starts moving right away, so callers can step time immediately.
@@ -871,7 +895,9 @@ export class World {
         this.levelOf(id) === destLevel && !this.#climbs.has(id)
           ? this.#walkOnLevel(id, dest, destLevel)
           : this.#walkAcrossLevels(id, dest, destLevel, walkToken);
-      return walking.then((arrived) => {
+      return Promise.race([walking, leftRoom]).then((arrived) => {
+        // The grid this walk was using is gone; a fresh walk in the new room can take over.
+        if (roomExited) return false;
         const isCurrent = this.#walkTokenByActor.get(id) === walkToken;
         // A door shut (or opened) on the way: plan again from here, same promise for the caller.
         if (!arrived && isCurrent && this.#walkabilityGeneration !== walkabilityWhenStarted) return attempt();
@@ -879,7 +905,7 @@ export class World {
         return arrived;
       });
     };
-    return attempt();
+    return attempt().finally(stopWaiting);
   }
 
   async #walkAcrossLevels(id: string, dest: TilePos, destLevel: string, walkToken: number): Promise<boolean> {
@@ -1099,16 +1125,40 @@ export class World {
 
   /** Show a line and wait for the UI (or autoAdvanceMs) to advance it. */
   say(speaker: string | null, text: string, tags: string[] = []): Promise<void> {
-    this.ui.set({ line: { speaker, text, tags }, choices: [] });
     return new Promise<void>((resolve) => {
-      this.#lineResolve = () => {
-        this.#lineResolve = null;
-        this.ui.set({ line: null });
-        resolve();
-      };
-      if (this.options.autoAdvanceMs !== undefined)
-        void this.wait(this.options.autoAdvanceMs).then(() => this.#lineResolve?.());
+      const pending: PendingLine = { line: { speaker, text, tags }, resolve, advance: null };
+      this.#lines.push(pending);
+      if (this.#lines.length === 1 && !this.ui.get().choices.length) this.#showLine(pending);
     });
+  }
+
+  #showLine(pending: PendingLine): void {
+    this.ui.set({ line: pending.line, choices: [] });
+    const advance = () => {
+      if (pending.advance !== advance) return;
+      pending.advance = null;
+      this.#lines.shift();
+      this.#lineResolve = null;
+      this.ui.set({ line: null });
+      pending.resolve();
+      const next = this.#lines[0];
+      if (next) this.#showLine(next);
+    };
+    pending.advance = advance;
+    this.#lineResolve = advance;
+    if (this.options.autoAdvanceMs !== undefined)
+      void this.wait(this.options.autoAdvanceMs).then(() => pending.advance?.());
+  }
+
+  #drainLines(): void {
+    let pending: PendingLine | undefined;
+    while ((pending = this.#lines.shift())) {
+      if (pending.advance) {
+        pending.advance = null;
+        pending.resolve();
+      }
+    }
+    this.#lineResolve = null;
   }
 
   /** UI calls this on tap/click/key while a line is showing. */
@@ -1118,11 +1168,14 @@ export class World {
 
   /** Offer choices and wait for choose(). */
   ask(choices: DialogChoice[]): Promise<number> {
+    this.#drainLines();
     this.ui.set({ choices, line: null, choiceIndex: 0 });
     return new Promise<number>((resolve) => {
       this.#choiceResolve = (i) => {
         this.#choiceResolve = null;
         this.ui.set({ choices: [] });
+        const next = this.#lines[0];
+        if (next && !next.advance) this.#showLine(next);
         resolve(i);
       };
     });
@@ -1148,7 +1201,8 @@ export class World {
     else delete player.level;
     this.state.room = roomId;
     this.#enter(roomId);
-    if (room.onEnter) await this.runHandler(room.onEnter, { world: this, target: roomId, verb: "enter" });
+    const onEnter = room.onEnter;
+    if (onEnter) await this.#busy(() => this.runHandler(onEnter, { world: this, target: roomId, verb: "enter" }));
   }
 
   give(item: string): void {
@@ -1215,6 +1269,7 @@ export class World {
   #enter(roomId: string): void {
     const room = this.game.rooms[roomId];
     if (!room) throw new Error(`unknown room "${roomId}"`);
+    for (const resolve of [...this.#roomExitResolvers]) resolve();
     this.room = room;
     this.projection = projectionFor(room);
     const { tilemap, walkmap, layout } = tilemapFor(room);
@@ -1265,11 +1320,12 @@ export class World {
   }
 
   async #busy(fn: () => Promise<void>): Promise<void> {
-    this.ui.set({ busy: true });
+    const outermost = ++this.#busyDepth === 1;
+    if (outermost) this.ui.set({ busy: true });
     try {
       await fn();
     } finally {
-      this.ui.set({ busy: false, line: null, choices: [] });
+      if (--this.#busyDepth === 0) this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: [] });
     }
   }
 

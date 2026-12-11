@@ -34,18 +34,23 @@ export function startKeyboard(world: World, options: KeyboardOptions = {}, targe
   for (const [action, list] of Object.entries(keys) as [KeyAction, string[]][]) {
     for (const k of list) lookup.set(k.toLowerCase(), action);
   }
-  const held = new Set<KeyAction>();
+  const held = new Map<string, KeyAction>();
+  const isHeld = (action: KeyAction) => {
+    for (const a of held.values()) if (a === action) return true;
+    return false;
+  };
 
   const down = (e: KeyboardEvent) => {
     if (isTyping(e)) return;
     if (options.onKey?.(e, world)) return;
-    const action = lookup.get(e.key.toLowerCase());
+    const key = e.key.toLowerCase();
+    const action = lookup.get(key);
     if (!action) return;
     e.preventDefault();
     if (["up", "down", "left", "right"].includes(action)) {
-      if (!held.has(action) && world.ui.get().choices.length && (action === "up" || action === "down"))
+      if (!isHeld(action) && world.ui.get().choices.length && (action === "up" || action === "down"))
         world.moveChoice(action === "up" ? -1 : 1);
-      held.add(action);
+      held.set(key, action);
       return;
     }
     if (e.repeat) return;
@@ -56,16 +61,15 @@ export function startKeyboard(world: World, options: KeyboardOptions = {}, targe
     else if (action === "prev") nav.cycle(-1);
   };
   const up = (e: KeyboardEvent) => {
-    const action = lookup.get(e.key.toLowerCase());
-    if (action) held.delete(action);
+    held.delete(e.key.toLowerCase());
   };
   const blur = () => held.clear();
 
   let raf = 0;
   const loop = () => {
     const move: Vec2 = {
-      x: (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0),
-      y: (held.has("down") ? 1 : 0) - (held.has("up") ? 1 : 0),
+      x: (isHeld("right") ? 1 : 0) - (isHeld("left") ? 1 : 0),
+      y: (isHeld("down") ? 1 : 0) - (isHeld("up") ? 1 : 0),
     };
     nav.update(move.x || move.y ? move : null);
     raf = requestAnimationFrame(loop);
