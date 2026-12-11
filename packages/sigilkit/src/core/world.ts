@@ -114,6 +114,11 @@ interface PendingLine {
   advance: (() => void) | null;
 }
 
+interface PendingQuestion {
+  choices: DialogChoice[];
+  resolve: (index: number) => void;
+}
+
 /**
  * The headless game. Owns state, movement and interaction; knows nothing about
  * pixels on a screen beyond room-space coordinates, so the same World runs in a
@@ -139,7 +144,9 @@ export class World {
   #timers: { at: number; resolve: () => void }[] = [];
   #lineResolve: (() => void) | null = null;
   #lines: PendingLine[] = [];
-  #choiceResolve: ((i: number) => void) | null = null;
+  /** The question on screen, and questions asked before it was answered. */
+  #question: PendingQuestion | null = null;
+  #questions: PendingQuestion[] = [];
   #runner: ScriptRunner | null = null;
   /** The tile step each moving actor is currently taking, for interpolation. */
   #steps = new Map<string, { from: TilePos; to: TilePos; fromLevel: string; toLevel: string }>();
@@ -1166,23 +1173,36 @@ export class World {
     this.#lineResolve?.();
   }
 
-  /** Offer choices and wait for choose(). */
+  /** Offer choices and wait for choose(). Questions asked while one is open are queued. */
   ask(choices: DialogChoice[]): Promise<number> {
-    this.#drainLines();
-    this.ui.set({ choices, line: null, choiceIndex: 0 });
     return new Promise<number>((resolve) => {
-      this.#choiceResolve = (i) => {
-        this.#choiceResolve = null;
-        this.ui.set({ choices: [] });
-        const next = this.#lines[0];
-        if (next && !next.advance) this.#showLine(next);
-        resolve(i);
-      };
+      const question: PendingQuestion = { choices, resolve };
+      if (this.#question) {
+        this.#questions.push(question);
+        return;
+      }
+      this.#drainLines();
+      this.#showQuestion(question);
     });
   }
 
+  #showQuestion(question: PendingQuestion): void {
+    this.#question = question;
+    this.ui.set({ choices: question.choices, line: null, choiceIndex: 0 });
+  }
+
   choose(index: number): void {
-    this.#choiceResolve?.(index);
+    const question = this.#question;
+    if (!question) return;
+    this.#question = null;
+    const next = this.#questions.shift();
+    if (next) this.#showQuestion(next);
+    else {
+      this.ui.set({ choices: [] });
+      const line = this.#lines[0];
+      if (line && !line.advance) this.#showLine(line);
+    }
+    question.resolve(index);
   }
 
   /** Resolve after ms of world time (not wall time), so servers and tests stay deterministic. */
@@ -1325,7 +1345,8 @@ export class World {
     try {
       await fn();
     } finally {
-      if (--this.#busyDepth === 0) this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: [] });
+      if (--this.#busyDepth === 0)
+        this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: this.#question ? this.ui.get().choices : [] });
     }
   }
 
