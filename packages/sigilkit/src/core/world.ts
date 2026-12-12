@@ -162,6 +162,8 @@ export class World {
   #walkDestinationByActor = new Map<string, Required<LevelTilePos>>();
   /** Settles walks whose grid is about to be replaced by a room change. */
   #roomExitResolvers = new Set<() => void>();
+  /** Settles walks whose actor is teleported or removed before they finish. */
+  #actorExitResolvers = new Map<string, Set<() => void>>();
   /** Nested busy guards: only the outermost one releases the UI to the player. */
   #busyDepth = 0;
 
@@ -879,7 +881,9 @@ export class World {
     this.events.emit("walk", { actor: id, to: { x: dest.x, y: dest.y, level: destLevel } });
     this.#walkDestinationByActor.set(id, { x: dest.x, y: dest.y, level: destLevel });
     let roomExited = false;
+    let actorExited = false;
     let stopWaiting!: () => void;
+    let stopActorWait!: () => void;
     const leftRoom = new Promise<false>((resolve) => {
       const signal = () => {
         roomExited = true;
@@ -888,6 +892,19 @@ export class World {
       this.#roomExitResolvers.add(signal);
       stopWaiting = () => this.#roomExitResolvers.delete(signal);
     });
+    const actorGone = new Promise<false>((resolve) => {
+      const signal = () => {
+        actorExited = true;
+        resolve(false);
+      };
+      let signals = this.#actorExitResolvers.get(id);
+      if (!signals) this.#actorExitResolvers.set(id, (signals = new Set()));
+      signals.add(signal);
+      stopActorWait = () => {
+        signals!.delete(signal);
+        if (!signals!.size) this.#actorExitResolvers.delete(id);
+      };
+    });
     const attempt = (): Promise<boolean> => {
       const walkabilityWhenStarted = this.#walkabilityGeneration;
       // The common case starts moving right away, so callers can step time immediately.
@@ -895,9 +912,9 @@ export class World {
         this.levelOf(id) === destLevel && !this.#climbs.has(id)
           ? this.#walkOnLevel(id, dest, destLevel)
           : this.#walkAcrossLevels(id, dest, destLevel, walkToken);
-      return Promise.race([walking, leftRoom]).then((arrived) => {
+      return Promise.race([walking, leftRoom, actorGone]).then((arrived) => {
         // The grid this walk was using is gone; a fresh walk in the new room can take over.
-        if (roomExited) return false;
+        if (roomExited || actorExited) return false;
         const isCurrent = this.#walkTokenByActor.get(id) === walkToken;
         // A door shut (or opened) on the way: plan again from here, same promise for the caller.
         if (!arrived && isCurrent && this.#walkabilityGeneration !== walkabilityWhenStarted) return attempt();
@@ -905,7 +922,10 @@ export class World {
         return arrived;
       });
     };
-    return attempt().finally(stopWaiting);
+    return attempt().finally(() => {
+      stopWaiting();
+      stopActorWait();
+    });
   }
 
   async #walkAcrossLevels(id: string, dest: TilePos, destLevel: string, walkToken: number): Promise<boolean> {
@@ -1084,7 +1104,18 @@ export class World {
     this.events.emit("actorAdded", { actor: id });
   }
 
+  /** Stop an actor's in-flight walk when it is teleported or removed. */
+  #cancelActorWalk(id: string): void {
+    for (const signal of this.#actorExitResolvers.get(id) ?? []) signal();
+    this.#actorExitResolvers.delete(id);
+    this.#walkTokenByActor.set(id, (this.#walkTokenByActor.get(id) ?? 0) + 1);
+    this.#walkDestinationByActor.delete(id);
+    this.#climbs.delete(id);
+    if (this.#grid.hasCharacter(id)) this.#grid.stopMovement(id);
+  }
+
   removeActor(id: string): void {
+    this.#cancelActorWalk(id);
     if (this.#grid.hasCharacter(id)) this.#grid.removeCharacter(id);
     delete this.state.actors[id];
     this.events.emit("actorRemoved", { actor: id });
@@ -1110,6 +1141,7 @@ export class World {
 
   /** Put an actor on a tile instantly. `at.level` moves it between floors; omitted, it stays on its own. */
   place(id: string, at: LevelTilePos): void {
+    this.#cancelActorWalk(id);
     const a = this.#actor(id);
     const level = at.level ?? (a.room === this.room.id ? this.levelOf(id) : a.level);
     a.x = at.x;
