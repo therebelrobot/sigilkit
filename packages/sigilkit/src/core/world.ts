@@ -1003,7 +1003,14 @@ export class World {
   /** Pathfind within one level. */
   #walkOnLevel(id: string, dest: TilePos, level: string): Promise<boolean> {
     const from = this.tileOf(id);
-    if (from.x === dest.x && from.y === dest.y && this.levelOf(id) === level) return Promise.resolve(true);
+    if (from.x === dest.x && from.y === dest.y && this.levelOf(id) === level) {
+      if (this.#grid.isMoving(id)) {
+        this.#grid.stopMovement(id);
+        this.#grid.setPosition(id, from, level);
+        this.#syncActor(id);
+      }
+      return Promise.resolve(true);
+    }
     // Walking "to" an occupied tile (an NPC, a prop) means walking next to it. If we're
     // already beside it there's nothing to do; grid-engine would otherwise never finish.
     let to: TilePos = { x: dest.x, y: dest.y };
