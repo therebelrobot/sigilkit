@@ -29,10 +29,10 @@
     "release:tags": "git tag --sort=-v:refname | grep '^v'"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "tsdown": "^0.23.1",
+    "@types/node": "^26.6.11",
+    "tsdown": "^0.23.9",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.4"
+    "vitest": "^5.1.2"
   }
 }
