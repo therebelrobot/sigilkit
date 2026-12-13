@@ -141,6 +141,41 @@ describe("world", () => {
     expect(w2.has("key")).toBe(true);
   });
 
+  it("cancels pending wait timers when loading a save", async () => {
+    const w = new World(game);
+    w.start();
+    let fired = false;
+    void w.wait(100).then(() => {
+      fired = true;
+      w.setFlag("stale_fired", true);
+    });
+    w.update(16);
+    w.update(16);
+    const saved = w.serialize();
+    w.load(saved);
+    for (let i = 0; i < 20; i++) {
+      w.update(16);
+      await Promise.resolve();
+    }
+    expect(fired).toBe(false);
+    expect(w.flag("stale_fired")).toBeUndefined();
+  });
+
+  it("still resolves waits scheduled after load", async () => {
+    const w = new World(game);
+    w.start();
+    w.load(w.serialize());
+    let done = false;
+    void w.wait(32).then(() => {
+      done = true;
+    });
+    for (let i = 0; i < 4 && !done; i++) {
+      w.update(16);
+      await Promise.resolve();
+    }
+    expect(done).toBe(true);
+  });
+
   it("produces smooth, depth-sorted actor views", () => {
     const w = new World(game);
     w.start();
