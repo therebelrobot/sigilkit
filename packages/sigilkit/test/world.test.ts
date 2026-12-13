@@ -81,6 +81,48 @@ describe("commands", () => {
   });
 });
 
+describe("face", () => {
+  it("rejects an unknown facing from the command without changing the actor", async () => {
+    const w = new World(game);
+    w.start();
+    w.face("hero", "up");
+    await expect(w.command("face hero sideways")).rejects.toThrow(/unknown facing "sideways"/);
+    expect(w.state.actors.hero?.facing).toBe("up");
+    expect(() => w.actorViews()).not.toThrow();
+  });
+
+  it("rejects an unknown facing passed directly", () => {
+    const w = new World(game);
+    w.start();
+    expect(() => w.face("hero", "sideways" as never)).toThrow(/unknown facing/);
+    expect(w.state.actors.hero?.facing).toBe("down");
+  });
+
+  it("does not accept inherited object property names as facings", () => {
+    const w = new World(game);
+    w.start();
+    expect(() => w.face("hero", "toString" as never)).toThrow(/unknown facing/);
+    expect(w.state.actors.hero?.facing).toBe("down");
+  });
+
+  it("keeps all eight documented facings working", () => {
+    const w = new World(game);
+    w.start();
+    const facings = ["up", "down", "left", "right", "up-left", "up-right", "down-left", "down-right"] as const;
+    for (const facing of facings) {
+      w.face("hero", facing);
+      expect(w.state.actors.hero?.facing).toBe(facing);
+      expect(() => w.actorViews()).not.toThrow();
+    }
+  });
+
+  it("leaves an unknown actor alone", () => {
+    const w = new World(game);
+    w.start();
+    expect(() => w.face("ghost", "up")).not.toThrow();
+  });
+});
+
 describe("world", () => {
   it("pathfinds around blocked tiles", async () => {
     const w = new World(game);

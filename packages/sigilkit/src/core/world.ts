@@ -76,6 +76,7 @@ const DELTA_BY_FACING = Object.fromEntries(
   Object.entries(FACING_BY_DELTA).map(([k, f]) => [f, k.split(",").map(Number) as [number, number]]),
 ) as Record<Facing, [number, number]>;
 const SCREEN_FACINGS: Facing[] = ["right", "down-right", "down", "down-left", "left", "up-left", "up", "up-right"];
+const VALID_FACINGS = Object.keys(DELTA_BY_FACING) as Facing[];
 
 /** Grid-space facing of a one-step move. */
 export function facingOfStep(dx: number, dy: number): Facing {
@@ -1105,7 +1106,10 @@ export class World {
 
   face(id: string, facing: Facing): void {
     const a = this.state.actors[id];
-    if (a) a.facing = facing;
+    if (!a) return;
+    if (!VALID_FACINGS.includes(facing))
+      throw new Error(`unknown facing "${String(facing)}" (expected one of: ${VALID_FACINGS.join(", ")})`);
+    a.facing = facing;
   }
 
   /** Put an actor on a tile instantly. `at.level` moves it between floors; omitted, it stays on its own. */
