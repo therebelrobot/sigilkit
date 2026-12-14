@@ -746,11 +746,12 @@ export class World {
     await this.interact(id, verb ?? this.defaultVerbFor(id), heldItem ?? undefined);
   }
 
-  /** Move the highlighted choice (gamepad/keyboard). */
+  /** Move the highlighted choice (gamepad/keyboard). Any integer step wraps. */
   moveChoice(delta: number): void {
     const { choices, choiceIndex } = this.ui.get();
     if (!choices.length) return;
-    this.ui.set({ choiceIndex: (choiceIndex + delta + choices.length) % choices.length });
+    const count = choices.length;
+    this.ui.set({ choiceIndex: ((choiceIndex + delta) % count + count) % count });
   }
 
   confirmChoice(): void {
