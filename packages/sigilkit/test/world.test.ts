@@ -247,6 +247,28 @@ describe("non-pointer input", () => {
     w.confirmChoice();
     expect(await picked).toBe(2);
   });
+
+  it("wraps a negative step larger than the menu into a valid cursor", async () => {
+    const w = new World(game);
+    w.start();
+    const picked = w.ask([{ index: 0, text: "Yes" }, { index: 1, text: "No" }]);
+    w.moveChoice(-3);
+    expect(w.ui.get().choiceIndex).toBe(1);
+    w.confirmChoice();
+    expect(await picked).toBe(1);
+    expect(w.ui.get().choices).toEqual([]);
+  });
+
+  it("wraps steps of any magnitude into the menu's range", () => {
+    const w = new World(game);
+    w.start();
+    w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }, { index: 2, text: "c" }]);
+    for (const [delta, expected] of [[-7, 2], [7, 1], [-4, 2], [4, 1]] as const) {
+      w.ui.set({ choiceIndex: 0 });
+      w.moveChoice(delta);
+      expect(w.ui.get().choiceIndex).toBe(expected);
+    }
+  });
 });
 
 describe("actor interaction", () => {
