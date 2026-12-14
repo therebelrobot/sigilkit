@@ -1302,6 +1302,7 @@ export class World {
 
   load(state: WorldState): void {
     this.state = structuredClone(state);
+    this.#timers.length = 0;
     if (state.script !== undefined) this.#runner?.load?.(state.script);
     this.#enter(state.room);
   }
