@@ -1211,8 +1211,14 @@ export class World {
   }
 
   take(item: string): void {
+    if (!this.state.inventory.includes(item)) return;
+    const heldItem = this.ui.get().heldItem;
     this.state.inventory = this.state.inventory.filter((i) => i !== item);
-    this.ui.set({ inventory: this.state.inventory });
+    this.ui.set(
+      heldItem === item
+        ? { inventory: this.state.inventory, heldItem: null, verb: "walk" }
+        : { inventory: this.state.inventory },
+    );
   }
 
   has(item: string): boolean {

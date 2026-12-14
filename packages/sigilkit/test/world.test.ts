@@ -155,6 +155,59 @@ describe("world", () => {
   });
 });
 
+describe("inventory selection", () => {
+  it("puts away an item that is taken while held", () => {
+    const w = new World(game);
+    w.start();
+    w.give("key");
+    w.holdItem("key");
+    expect(w.ui.get().heldItem).toBe("key");
+    expect(w.ui.get().verb).toBe("use");
+    w.take("key");
+    expect(w.has("key")).toBe(false);
+    expect(w.ui.get().inventory).toEqual([]);
+    expect(w.ui.get().heldItem).toBeNull();
+    expect(w.ui.get().verb).toBe("walk");
+  });
+
+  it("keeps an unrelated held item selected when another item is taken", () => {
+    const w = new World(game);
+    w.start();
+    w.give("key");
+    w.give("coin");
+    w.holdItem("key");
+    w.take("coin");
+    expect(w.has("coin")).toBe(false);
+    expect(w.has("key")).toBe(true);
+    expect(w.ui.get().heldItem).toBe("key");
+    expect(w.ui.get().verb).toBe("use");
+  });
+
+  it("does not change the selection when taking an item that is not owned or held", () => {
+    const w = new World(game);
+    w.start();
+    w.give("key");
+    w.holdItem("key");
+    let uiWrites = 0;
+    w.ui.subscribe(() => uiWrites++);
+    w.take("ghost");
+    expect(uiWrites).toBe(0);
+    expect(w.ui.get().heldItem).toBe("key");
+    expect(w.ui.get().verb).toBe("use");
+  });
+
+  it("cannot use an item that was taken away while held", async () => {
+    const w = new World(game);
+    w.start();
+    w.give("key");
+    w.holdItem("key");
+    w.take("key");
+    await run(w, w.activate({ x: 85, y: 5 }));
+    expect(w.flag("door_open")).toBeUndefined();
+    expect(w.flag("looked")).toBe(true);
+  });
+});
+
 describe("tileArea", () => {
   it("covers the tiles it names in both projections", async () => {
     const { pointInShape, projectionFor, tileArea } = await import("../src/core/index");
