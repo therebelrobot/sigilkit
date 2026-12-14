@@ -79,7 +79,10 @@ export class GamepadController {
       return;
     }
     if (pad.id !== this.#lastId) {
+      if (this.#lastId) this.events.emit("disconnected", { id: this.#lastId });
       this.#lastId = pad.id;
+      this.#prev = {};
+      this.#repeatAt = 0;
       this.events.emit("connected", { id: pad.id });
     }
 

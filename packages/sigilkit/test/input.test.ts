@@ -77,6 +77,63 @@ describe("GamepadController", () => {
     await frames(w, ctl, pad({ a: 1 }), 1);
     expect(await picked).toBe(1);
   });
+
+  it("announces the old pad when the first connected pad changes between frames", () => {
+    const w = new World(game);
+    w.start();
+    const ctl = new GamepadController(w);
+    const seen: string[] = [];
+    ctl.events.on("connected", (e) => seen.push(`connected:${e.id}`));
+    ctl.events.on("disconnected", (e) => seen.push(`disconnected:${e.id}`));
+    ctl.events.on("button", (e) => seen.push(`button:${e.button}:${e.pressed}`));
+
+    ctl.frame({ id: "A", buttons: { a: 1 }, axes: [0, 0, 0, 0] }, 16);
+    ctl.frame({ id: "B", buttons: {}, axes: [0, 0, 0, 0] }, 16);
+
+    expect(seen).toEqual(["connected:A", "button:a:true", "disconnected:A", "connected:B"]);
+  });
+
+  it("does not duplicate the disconnected event when a swap goes through a null frame", () => {
+    const w = new World(game);
+    w.start();
+    const ctl = new GamepadController(w);
+    const seen: string[] = [];
+    ctl.events.on("connected", (e) => seen.push(`connected:${e.id}`));
+    ctl.events.on("disconnected", (e) => seen.push(`disconnected:${e.id}`));
+
+    ctl.frame({ id: "A", buttons: { a: 1 }, axes: [0, 0, 0, 0] }, 16);
+    ctl.frame(null, 16);
+    ctl.frame({ id: "B", buttons: {}, axes: [0, 0, 0, 0] }, 16);
+
+    expect(seen).toEqual(["connected:A", "disconnected:A", "connected:B"]);
+  });
+
+  it("emits only connected on first connect and nothing on an idle null frame", () => {
+    const w = new World(game);
+    w.start();
+    const ctl = new GamepadController(w);
+    const seen: string[] = [];
+    ctl.events.on("connected", (e) => seen.push(`connected:${e.id}`));
+    ctl.events.on("disconnected", (e) => seen.push(`disconnected:${e.id}`));
+
+    ctl.frame(null, 16);
+    ctl.frame({ id: "A", buttons: {}, axes: [0, 0, 0, 0] }, 16);
+    ctl.frame({ id: "A", buttons: {}, axes: [0, 0, 0, 0] }, 16);
+
+    expect(seen).toEqual(["connected:A"]);
+  });
+
+  it("does not carry a stuck-menu repeat delay across a pad swap", () => {
+    const w = new World(game);
+    w.start();
+    const ctl = new GamepadController(w);
+    w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }, { index: 2, text: "c" }]);
+
+    ctl.frame({ id: "A", buttons: { down: 1 }, axes: [0, 0, 0, 0] }, 16);
+    expect(w.ui.get().choiceIndex).toBe(1);
+    ctl.frame({ id: "B", buttons: { down: 1 }, axes: [0, 0, 0, 0] }, 16);
+    expect(w.ui.get().choiceIndex).toBe(2);
+  });
 });
 
 class KeyEvent extends Event {
