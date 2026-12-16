@@ -218,6 +218,39 @@ describe("world", () => {
     expect(done).toBe(true);
   });
 
+  it("settles a pending say() line and clears it when loading a save", async () => {
+    const w = new World(game, { autoAdvanceMs: 50 });
+    w.start();
+    let settled = false;
+    void w.say(null, "orphan me").then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(w.ui.get().line?.text).toBe("orphan me");
+    w.load(w.serialize());
+    for (let i = 0; i < 20 && !settled; i++) {
+      w.update(16);
+      await Promise.resolve();
+    }
+    expect(settled).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("settles a pending ask() question and clears choices when loading a save", async () => {
+    const w = new World(game);
+    w.start();
+    let answer: number | null = null;
+    void w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]).then((i) => {
+      answer = i;
+    });
+    await Promise.resolve();
+    expect(w.ui.get().choices).toHaveLength(2);
+    w.load(w.serialize());
+    await Promise.resolve();
+    expect(answer).toBe(-1);
+    expect(w.ui.get().choices).toEqual([]);
+  });
+
   it("produces smooth, depth-sorted actor views", () => {
     const w = new World(game);
     w.start();

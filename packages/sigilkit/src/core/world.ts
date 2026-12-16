@@ -1212,6 +1212,13 @@ export class World {
     this.#lineResolve = null;
   }
 
+  #drainQuestions(): void {
+    const pending = [this.#question, ...this.#questions].filter((q): q is PendingQuestion => q != null);
+    this.#question = null;
+    this.#questions.length = 0;
+    for (const question of pending) question.resolve(-1);
+  }
+
   /** UI calls this on tap/click/key while a line is showing. */
   advance(): void {
     this.#lineResolve?.();
@@ -1310,6 +1317,9 @@ export class World {
   load(state: WorldState): void {
     this.state = structuredClone(state);
     this.#timers.length = 0;
+    this.#drainLines();
+    this.#drainQuestions();
+    this.ui.set({ line: null, choices: [] });
     if (state.script !== undefined) this.#runner?.load?.(state.script);
     this.#enter(state.room);
   }
