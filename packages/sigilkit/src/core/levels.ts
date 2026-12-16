@@ -144,7 +144,10 @@ export class RoomLayout {
     let clearance = this.#explicitClearanceByKey.get(clearanceKey) ?? Infinity;
     for (const level of this.levels) {
       const isSomethingOverhead =
-        this.walkable(level.id, tileX, tileY) || this.characterAt(level.id, tileX, tileY) === "#" || this.isStep(level.id, tileX, tileY);
+        this.walkable(level.id, tileX, tileY) ||
+        this.authoredWalkable(level.id, tileX, tileY) ||
+        this.characterAt(level.id, tileX, tileY) === "#" ||
+        this.isStep(level.id, tileX, tileY);
       if (!isSomethingOverhead) continue;
       const heightAbove = this.elevationAt(level.id, tileX, tileY) - floorElevation;
       if (heightAbove > 0) clearance = Math.min(clearance, heightAbove);
