@@ -22,6 +22,8 @@ actors: {
 | `hitbox` | `[width, height]?` | Pick box above the foot point, in pixels. Default: one tile wide, `height` tall |
 | `height` | `number?` | How tall the actor stands, in screen pixels. Default two tile heights. See [clearance](/docs/levels-and-areas#heights-and-clearance) |
 
+The renderer's overhead speech bubble still uses `tile.width * 2` as its default height in rooms with non-square tiles; that is tracked in [issue #58](https://github.com/therebelrobot/sigilkit/issues/58).
+
 ## Placing actors
 
 The player starts at the start room's entry. Other actors start where a room's `actors` field puts them:

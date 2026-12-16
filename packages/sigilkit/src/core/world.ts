@@ -641,7 +641,7 @@ export class World {
     for (const v of views) {
       if (v.id === this.player || !this.isActorShown(v)) continue;
       const actorDef = this.game.actors[v.id];
-      const [w, h] = actorDef?.hitbox ?? [this.room.tile.width, actorDef?.height ?? this.room.tile.width * 2];
+      const [w, h] = actorDef?.hitbox ?? [this.room.tile.width, actorDef?.height ?? this.room.tile.height * 2];
       if (p.x >= v.screen.x - w / 2 && p.x < v.screen.x + w / 2 && p.y >= v.screen.y - h && p.y < v.screen.y)
         return { kind: "actor", id: v.id };
     }
