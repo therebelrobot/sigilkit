@@ -1340,6 +1340,8 @@ export class World {
   #enter(roomId: string): void {
     const room = this.game.rooms[roomId];
     if (!room) throw new Error(`unknown room "${roomId}"`);
+    for (const actorId of this.#walkDestinationByActor.keys())
+      this.#walkTokenByActor.set(actorId, (this.#walkTokenByActor.get(actorId) ?? 0) + 1);
     for (const resolve of [...this.#roomExitResolvers]) resolve();
     this.room = room;
     this.projection = projectionFor(room);
