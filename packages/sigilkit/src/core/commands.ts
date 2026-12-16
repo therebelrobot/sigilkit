@@ -13,11 +13,13 @@ export function tokenize(line: string): string[] {
   return out;
 }
 
+const DECIMAL_LITERAL = /^-?\d+(?:\.\d+)?$/;
+
 export function parseValue(raw: string): string | number | boolean {
   if (raw === "true") return true;
   if (raw === "false") return false;
-  const n = Number(raw);
-  return raw.trim() !== "" && Number.isFinite(n) ? n : raw;
+  const decimal = raw.trim();
+  return DECIMAL_LITERAL.test(decimal) ? Number(decimal) : raw;
 }
 
 /** The commands every game gets. Register more with world.commands.set(). */
