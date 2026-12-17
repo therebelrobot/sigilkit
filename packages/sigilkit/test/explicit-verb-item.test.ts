@@ -73,6 +73,8 @@ describe("explicit verbs while an item is held", () => {
     const world = startedWithKey();
     await world.activate({ x: 8, y: 8 }, "look");
     await flush();
+    expect(world.flag("looked")).toBe(true);
+    expect(world.flag("used")).toBeUndefined();
     await world.activate({ x: 8, y: 8 });
     await flush();
     expect(world.flag("used")).toBe(true);
