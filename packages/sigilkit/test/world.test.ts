@@ -476,14 +476,14 @@ describe("non-pointer input", () => {
     expect(w.flag("ran")).toBe("look");
   });
 
-  it("keeps an item's with-handler ahead of the target's verb", async () => {
+  it("lets an explicit verb bypass an item's with-handler", async () => {
     const w = new World(focusGame(true));
     w.start();
     w.give("can");
     w.holdItem("can");
     w.setFocus("planter");
     await run(w, w.activateFocus("look"));
-    expect(w.flag("ran")).toBe("with");
+    expect(w.flag("ran")).toBe("look");
   });
 
   it("uses a verb selected without an item on a focused target", async () => {

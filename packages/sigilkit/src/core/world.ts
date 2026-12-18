@@ -685,7 +685,8 @@ export class World {
     }
     const id = target.kind === "hotspot" ? target.hotspot.id : target.id;
     const { verb, heldItem } = this.ui.get();
-    await this.interact(id, verbOverride ?? (verb !== "walk" ? verb : this.defaultVerbFor(id)), heldItem ?? undefined);
+    const chosenVerb = verbOverride ?? (verb !== "walk" ? verb : this.defaultVerbFor(id));
+    await this.interact(id, chosenVerb, chosenVerb === "use" ? heldItem ?? undefined : undefined);
   }
 
   /** The verb a plain tap/A-press uses on a hotspot or actor. */
@@ -743,7 +744,7 @@ export class World {
     const { focus, busy, verb: currentVerb, heldItem } = this.ui.get();
     if (!focus || busy) return;
     const chosenVerb = verb ?? (currentVerb === "walk" ? this.defaultVerbFor(focus) : currentVerb);
-    await this.interact(focus, chosenVerb, heldItem ?? undefined);
+    await this.interact(focus, chosenVerb, chosenVerb === "use" ? heldItem ?? undefined : undefined);
   }
 
   /** Move the highlighted choice (gamepad/keyboard). Any integer step wraps. */
