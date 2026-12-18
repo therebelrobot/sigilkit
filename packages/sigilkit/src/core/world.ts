@@ -497,7 +497,7 @@ export class World {
     if (area) this.revealArea(area.id);
     this.events.emit("areaChanged", { area: areaId, previous });
     if (runEnterHandler && area?.onEnter)
-      void this.runHandler(area.onEnter, { world: this, target: area.id, verb: "enter" });
+      void this.#busy(() => this.runHandler(area.onEnter!, { world: this, target: area.id, verb: "enter" }));
   }
 
   /**
