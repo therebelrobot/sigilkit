@@ -669,7 +669,7 @@ describe("dialog lines", () => {
     await Promise.resolve();
     expect(w.ui.get().line?.text).toBe("cozy");
     w.advance();
-    await Promise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
     expect(w.ui.get().line).toBeNull();
     expect(w.ui.get().busy).toBe(false);
   });
