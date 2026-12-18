@@ -1319,7 +1319,7 @@ export class World {
     this.#timers.length = 0;
     this.#drainLines();
     this.#drainQuestions();
-    this.ui.set({ line: null, choices: [] });
+    this.ui.set({ line: null, choices: [], heldItem: null, verb: "walk" });
     if (state.script !== undefined) this.#runner?.load?.(state.script);
     this.#enter(state.room);
   }

@@ -316,6 +316,36 @@ describe("inventory selection", () => {
     expect(w.flag("door_open")).toBeUndefined();
     expect(w.flag("looked")).toBe(true);
   });
+
+  it("clears a held item when loading a save whose inventory lacks it", async () => {
+    const w = new World(game);
+    w.start();
+    const beforeKey = w.serialize();
+    w.give("key");
+    w.holdItem("key");
+    w.load(beforeKey);
+    expect(w.has("key")).toBe(false);
+    expect(w.ui.get().heldItem).toBeNull();
+    expect(w.ui.get().verb).toBe("walk");
+    await run(w, w.activate({ x: 85, y: 5 }));
+    expect(w.flag("door_open")).toBeUndefined();
+    expect(w.flag("looked")).toBe(true);
+  });
+
+  it("clears a held item when loading a save whose inventory contains it", async () => {
+    const w = new World(game);
+    w.start();
+    w.give("key");
+    const saved = w.serialize();
+    w.holdItem("key");
+    w.load(saved);
+    expect(w.has("key")).toBe(true);
+    expect(w.ui.get().heldItem).toBeNull();
+    expect(w.ui.get().verb).toBe("walk");
+    await run(w, w.activate({ x: 85, y: 5 }));
+    expect(w.flag("door_open")).toBeUndefined();
+    expect(w.flag("looked")).toBe(true);
+  });
 });
 
 describe("tileArea", () => {
