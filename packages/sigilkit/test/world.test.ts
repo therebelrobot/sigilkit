@@ -401,6 +401,100 @@ describe("non-pointer input", () => {
     expect(w.flag("looked")).toBe(true);
   });
 
+  const focusGame = (withPlanter: boolean) =>
+    defineGame({
+      title: "focus verbs",
+      resolution: { width: 320, height: 180 },
+      player: "hero",
+      startRoom: "room",
+      actors: { hero: { name: "Hero", sprite: "hero", speed: 8 } },
+      items: {
+        can: {
+          name: "Can",
+          icon: "can",
+          with: withPlanter ? { planter: ({ world }) => world.setFlag("ran", "with") } : {},
+        },
+      },
+      rooms: {
+        room: {
+          id: "room",
+          projection: "orthogonal",
+          tile: { width: 16, height: 16 },
+          walkmap: ["......", "......"],
+          entries: { start: { at: { x: 0, y: 0 } } },
+          hotspots: [
+            {
+              id: "planter",
+              name: "Planter",
+              shape: { rect: [48, 0, 16, 16] },
+              standAt: { x: 3, y: 0 },
+              verbs: {
+                look: ({ world }) => world.setFlag("ran", "look"),
+                use: ({ world }) => world.setFlag("ran", "use"),
+              },
+            },
+          ],
+        },
+      },
+    });
+
+  it("uses the selected item's verb on a focused target", async () => {
+    const w = new World(focusGame(false));
+    w.start();
+    w.give("can");
+    w.holdItem("can");
+    w.setFocus("planter");
+    await run(w, w.activateFocus());
+    expect(w.flag("ran")).toBe("use");
+    expect(w.ui.get().heldItem).toBeNull();
+  });
+
+  it("matches the pointer path for a focused target with a held item", async () => {
+    const w = new World(focusGame(false));
+    w.start();
+    w.give("can");
+    w.holdItem("can");
+    await run(w, w.activate({ x: 55, y: 5 }));
+    expect(w.flag("ran")).toBe("use");
+  });
+
+  it("still uses the target's default verb when no item is held", async () => {
+    const w = new World(focusGame(false));
+    w.start();
+    w.setFocus("planter");
+    await run(w, w.activateFocus());
+    expect(w.flag("ran")).toBe("look");
+  });
+
+  it("lets an explicit verb override the selected item", async () => {
+    const w = new World(focusGame(false));
+    w.start();
+    w.give("can");
+    w.holdItem("can");
+    w.setFocus("planter");
+    await run(w, w.activateFocus("look"));
+    expect(w.flag("ran")).toBe("look");
+  });
+
+  it("lets an explicit verb bypass an item's with-handler", async () => {
+    const w = new World(focusGame(true));
+    w.start();
+    w.give("can");
+    w.holdItem("can");
+    w.setFocus("planter");
+    await run(w, w.activateFocus("look"));
+    expect(w.flag("ran")).toBe("look");
+  });
+
+  it("uses a verb selected without an item on a focused target", async () => {
+    const w = new World(focusGame(false));
+    w.start();
+    w.setVerb("use");
+    w.setFocus("planter");
+    await run(w, w.activateFocus());
+    expect(w.flag("ran")).toBe("use");
+  });
+
   it("moves a choice cursor and confirms", async () => {
     const w = new World(game);
     w.start();

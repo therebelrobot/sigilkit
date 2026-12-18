@@ -739,13 +739,12 @@ export class World {
     return next;
   }
 
-  /** Act on the focused target: its default verb, or the given one. */
+  /** Act on the focused target with the given verb, or the current one (its default when that is walk). */
   async activateFocus(verb?: VerbId): Promise<void> {
-    const id = this.ui.get().focus;
-    if (!id || this.ui.get().busy) return;
-    const { heldItem } = this.ui.get();
-    const chosenVerb = verb ?? this.defaultVerbFor(id);
-    await this.interact(id, chosenVerb, chosenVerb === "use" ? heldItem ?? undefined : undefined);
+    const { focus, busy, verb: currentVerb, heldItem } = this.ui.get();
+    if (!focus || busy) return;
+    const chosenVerb = verb ?? (currentVerb === "walk" ? this.defaultVerbFor(focus) : currentVerb);
+    await this.interact(focus, chosenVerb, chosenVerb === "use" ? heldItem ?? undefined : undefined);
   }
 
   /** Move the highlighted choice (gamepad/keyboard). Any integer step wraps. */
