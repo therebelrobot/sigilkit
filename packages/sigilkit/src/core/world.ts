@@ -174,6 +174,8 @@ export class World {
   #actorExitResolvers = new Map<string, Set<() => void>>();
   /** Nested busy guards: only the outermost one releases the UI to the player. */
   #busyDepth = 0;
+  /** Bumped by load(), so busy guards from the replaced session can't touch the loaded one. */
+  #busyEpoch = 0;
 
   constructor(game: GameDef, options: WorldOptions = {}) {
     // A flag can open or shut a door.
@@ -1320,7 +1322,9 @@ export class World {
     this.#timers.length = 0;
     this.#drainLines();
     this.#drainQuestions();
-    this.ui.set({ line: null, choices: [], heldItem: null, verb: "walk" });
+    this.#busyEpoch++;
+    this.#busyDepth = 0;
+    this.ui.set({ line: null, choices: [], heldItem: null, verb: "walk", busy: false });
     if (state.script !== undefined) this.#runner?.load?.(state.script);
     this.#enter(state.room);
   }
@@ -1404,11 +1408,13 @@ export class World {
   }
 
   async #busy(fn: () => Promise<void>): Promise<void> {
+    const epoch = this.#busyEpoch;
     const outermost = ++this.#busyDepth === 1;
     if (outermost) this.ui.set({ busy: true });
     try {
       await fn();
     } finally {
+      if (epoch !== this.#busyEpoch) return;
       if (--this.#busyDepth === 0)
         this.ui.set({ busy: false, line: this.#lines.length ? this.ui.get().line : null, choices: this.#question ? this.ui.get().choices : [] });
     }
