@@ -154,7 +154,16 @@ export class World {
   /** Actors mid-way through a stair's level-changing step, which the World animates itself. */
   #climbs = new Map<
     string,
-    { from: TilePos; to: TilePos; fromLevel: string; toLevel: string; startedAt: number; durationMs: number; finished: Promise<boolean> }
+    {
+      from: TilePos;
+      to: TilePos;
+      fromLevel: string;
+      toLevel: string;
+      startedAt: number;
+      durationMs: number;
+      finished: Promise<boolean>;
+      cancel: () => void;
+    }
   >();
   /** Bumped by every walk, so a newer walk cancels the rest of an older multi-level route. */
   #walkTokenByActor = new Map<string, number>();
@@ -1022,11 +1031,45 @@ export class World {
     this.face(id, facingOfStep(to.x - from.x, to.y - from.y));
     this.#grid.setPosition(id, { x: to.x, y: to.y }, to.level);
     this.#syncActor(id);
-    const finished = this.wait(durationMs).then(() => {
-      this.#climbs.delete(id);
-      return true;
-    });
-    this.#climbs.set(id, { from, to, fromLevel, toLevel: to.level, startedAt: this.#time, durationMs, finished });
+    let settled = false;
+    let resolveFinished!: (arrived: boolean) => void;
+    const finished = new Promise<boolean>((resolve) => (resolveFinished = resolve));
+    const timer = { at: this.#time + durationMs, resolve: () => {} };
+    let climb: {
+      from: TilePos;
+      to: TilePos;
+      fromLevel: string;
+      toLevel: string;
+      startedAt: number;
+      durationMs: number;
+      finished: Promise<boolean>;
+      cancel: () => void;
+    };
+    climb = {
+      from,
+      to,
+      fromLevel,
+      toLevel: to.level,
+      startedAt: this.#time,
+      durationMs,
+      finished,
+      cancel: () => {
+        if (settled) return;
+        settled = true;
+        const index = this.#timers.indexOf(timer);
+        if (index >= 0) this.#timers.splice(index, 1);
+        if (this.#climbs.get(id) === climb) this.#climbs.delete(id);
+        resolveFinished(false);
+      },
+    };
+    timer.resolve = () => {
+      if (settled) return;
+      settled = true;
+      if (this.#climbs.get(id) === climb) this.#climbs.delete(id);
+      resolveFinished(true);
+    };
+    this.#timers.push(timer);
+    this.#climbs.set(id, climb);
     return finished;
   }
 
@@ -1127,7 +1170,7 @@ export class World {
     this.#actorExitResolvers.delete(id);
     this.#walkTokenByActor.set(id, (this.#walkTokenByActor.get(id) ?? 0) + 1);
     this.#walkDestinationByActor.delete(id);
-    this.#climbs.delete(id);
+    this.#climbs.get(id)?.cancel();
     if (this.#grid.hasCharacter(id)) this.#grid.stopMovement(id);
   }
 
@@ -1377,6 +1420,7 @@ export class World {
     });
     // Track each step ourselves: where it starts and ends, and which way that faces in grid space.
     this.#steps.clear();
+    for (const climb of [...this.#climbs.values()]) climb.cancel();
     this.#climbs.clear();
     const grid = this.#grid;
     grid.positionChangeStarted().subscribe(({ charId, exitTile, enterTile, exitLayer, enterLayer }) => {
