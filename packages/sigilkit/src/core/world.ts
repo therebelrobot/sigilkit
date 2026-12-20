@@ -829,11 +829,13 @@ export class World {
     let handler: Handler | undefined;
     if (item) handler = this.game.items?.[item]?.with?.[targetId];
     handler ??= hotspot?.verbs[verb] ?? actor?.verbs?.[verb];
+    const roomId = this.room.id;
 
     await this.#busy(async () => {
       if (hotspot) {
         if (hotspot.standAt)
           await this.walk(this.player, { ...hotspot.standAt, ...(hotspot.level ? { level: hotspot.level } : {}) });
+        if (this.room.id !== roomId) return;
         const c = shapeCenter(hotspot.shape);
         const center = this.projection.screenToTile(c.x, c.y);
         this.face(this.player, hotspot.face ?? facingToward(this.tileOf(this.player), center));
@@ -841,6 +843,7 @@ export class World {
         const there = this.tileOf(targetId);
         // The actor occupies its tile, so CLOSEST_REACHABLE stops beside it.
         await this.walk(this.player, { ...there, level: this.levelOf(targetId) });
+        if (this.room.id !== roomId) return;
         this.face(this.player, facingToward(this.tileOf(this.player), there));
         this.face(targetId, facingToward(there, this.tileOf(this.player)));
       }
