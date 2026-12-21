@@ -804,6 +804,7 @@ export class World {
     if (!best) return null;
     if (best.tile.level !== fromLevel) {
       this.#walkTokenByActor.set(id, (this.#walkTokenByActor.get(id) ?? 0) + 1);
+      this.events.emit("walk", { actor: id, to: { x: best.tile.x, y: best.tile.y, level: best.tile.level } });
       return this.#climb(id, best.tile);
     }
     return this.walk(id, best.tile);
