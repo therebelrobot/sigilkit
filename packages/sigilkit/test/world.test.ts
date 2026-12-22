@@ -718,6 +718,58 @@ describe("dialog lines", () => {
     expect(w.ui.get().line).toBeNull();
   });
 
+  it("settles every queued line when choices take over the dialog", async () => {
+    const w = new World(game);
+    w.start();
+    const first = w.say("moth", "first");
+    const second = w.say("moth", "second");
+    let firstDone = false;
+    let secondDone = false;
+    void first.then(() => (firstDone = true));
+    void second.then(() => (secondDone = true));
+    expect(w.ui.get().line?.text).toBe("first");
+
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    expect(w.ui.get().choices).toHaveLength(2);
+    w.choose(1);
+    expect(await picked).toBe(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(firstDone).toBe(true);
+    expect(secondDone).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+    expect(w.ui.get().choices).toEqual([]);
+  });
+
+  it("settles every queued line when loading a save", async () => {
+    const w = new World(game);
+    w.start();
+    let firstDone = false;
+    let secondDone = false;
+    void w.say("moth", "first").then(() => (firstDone = true));
+    void w.say("moth", "second").then(() => (secondDone = true));
+    w.load(w.serialize());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(firstDone).toBe(true);
+    expect(secondDone).toBe(true);
+    expect(w.ui.get().line).toBeNull();
+  });
+
+  it("settles a line queued behind a choice when loading a save", async () => {
+    const w = new World(game);
+    w.start();
+    const picked = w.ask([{ index: 0, text: "a" }, { index: 1, text: "b" }]);
+    let lineDone = false;
+    void w.say("moth", "queued").then(() => (lineDone = true));
+    w.load(w.serialize());
+    await Promise.resolve();
+    expect(lineDone).toBe(true);
+    expect(await picked).toBe(-1);
+    expect(w.ui.get().line).toBeNull();
+    expect(w.ui.get().choices).toEqual([]);
+  });
+
   it("queues lines said while a choice menu is open and shows them in order after a pick", async () => {
     const w = new World(game);
     w.start();
