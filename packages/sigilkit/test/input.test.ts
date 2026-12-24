@@ -46,6 +46,23 @@ describe("GamepadController", () => {
     expect(w.ui.get().focus).toBe("near");
   });
 
+  it("keeps focus cleared after cancel until the player moves again", async () => {
+    const w = new World(game);
+    w.start();
+    const ctl = new GamepadController(w);
+    await frames(w, ctl, pad(), 1);
+    expect(w.ui.get().focus).toBe("near");
+
+    await frames(w, ctl, pad({ b: 1 }), 1);
+    expect(w.ui.get().focus).toBeNull();
+
+    await frames(w, ctl, pad(), 4);
+    expect(w.ui.get().focus).toBeNull();
+
+    await frames(w, ctl, pad({}, [0, -1, 0, 0]), 8);
+    expect(w.ui.get().focus).not.toBeNull();
+  });
+
   it("A acts on focus, X looks, and game hooks can consume buttons", async () => {
     const w = new World(game);
     w.start();

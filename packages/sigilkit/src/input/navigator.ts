@@ -27,6 +27,8 @@ export class Navigator {
   #opts: Required<NavigatorOptions>;
   /** True after the player cycled focus by hand; auto-focus pauses until they walk away. */
   #manual = false;
+  /** True after the player cleared focus; auto-focus waits for movement or a cycle. */
+  #cleared = false;
 
   constructor(world: World, options: NavigatorOptions = {}) {
     this.world = world;
@@ -57,6 +59,7 @@ export class Navigator {
     if (ui.line) return this.world.advance();
     if (ui.heldItem) return this.world.holdItem(null);
     this.#manual = false;
+    this.#cleared = true;
     this.world.setFocus(null);
   }
 
@@ -66,6 +69,7 @@ export class Navigator {
     if (ui.choices.length) return this.world.moveChoice(step);
     if (ui.busy) return;
     this.#manual = true;
+    this.#cleared = false;
     this.world.focusNext(step, this.#range);
   }
 
@@ -86,6 +90,10 @@ export class Navigator {
   }
 
   #autoFocus(moving: boolean): void {
+    if (this.#cleared) {
+      if (!moving) return;
+      this.#cleared = false;
+    }
     const near = this.world.targetsNear(this.world.player, this.#range);
     const current = this.world.ui.get().focus;
     const stillNear = current && near.some((t) => t.id === current);
