@@ -1262,10 +1262,8 @@ export class World {
   #drainLines(): void {
     let pending: PendingLine | undefined;
     while ((pending = this.#lines.shift())) {
-      if (pending.advance) {
-        pending.advance = null;
-        pending.resolve();
-      }
+      pending.advance = null;
+      pending.resolve();
     }
     this.#lineResolve = null;
   }
