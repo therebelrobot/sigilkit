@@ -1155,8 +1155,13 @@ export class World {
     return this.layout.levels.find((level) => this.layout.walkable(level.id, dest.x, dest.y))?.id ?? currentLevel;
   }
 
-  /** Add an actor at runtime (remote players, spawned NPCs). */
+  /** Add an actor at runtime (remote players, spawned NPCs), replacing any actor with the same id. */
   addActor(id: string, def: import("./types").ActorDef, at: ActorPlacement, room = this.room.id): void {
+    if (this.state.actors[id] || this.#grid.hasCharacter(id)) this.#cancelActorWalk(id);
+    if (this.#grid.hasCharacter(id)) {
+      this.#grid.removeCharacter(id);
+      this.#steps.delete(id);
+    }
     this.game.actors[id] = def;
     this.state.actors[id] = {
       room,
@@ -1166,7 +1171,7 @@ export class World {
       visible: true,
       ...(at.level ? { level: at.level } : {}),
     };
-    if (room === this.room.id && !this.#grid.hasCharacter(id)) {
+    if (room === this.room.id) {
       this.#grid.addCharacter({
         id,
         charLayer: this.levelOf(id),
