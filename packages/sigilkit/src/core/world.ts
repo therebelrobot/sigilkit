@@ -1135,6 +1135,7 @@ export class World {
     this.#cancelActorWalk(id);
     if (this.#grid.hasCharacter(id)) this.#grid.removeCharacter(id);
     delete this.state.actors[id];
+    if (this.ui.get().focus === id) this.ui.set({ focus: null });
     this.events.emit("actorRemoved", { actor: id });
   }
 
