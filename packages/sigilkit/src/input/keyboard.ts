@@ -29,9 +29,15 @@ export const DEFAULT_KEYS: Record<KeyAction, string[]> = {
  */
 export function startKeyboard(world: World, options: KeyboardOptions = {}, target: Window = window): { nav: Navigator; stop: () => void } {
   const nav = new Navigator(world, options);
-  const keys = { ...DEFAULT_KEYS, ...options.bindings };
+  const bindings = options.bindings ?? {};
   const lookup = new Map<string, KeyAction>();
-  for (const [action, list] of Object.entries(keys) as [KeyAction, string[]][]) {
+  // Defaults for actions the caller didn't override first, then custom bindings last so an
+  // explicit binding wins a key that another action's default still uses.
+  for (const [action, list] of Object.entries(DEFAULT_KEYS) as [KeyAction, string[]][]) {
+    if (action in bindings) continue;
+    for (const k of list) lookup.set(k.toLowerCase(), action);
+  }
+  for (const [action, list] of Object.entries(bindings) as [KeyAction, string[]][]) {
     for (const k of list) lookup.set(k.toLowerCase(), action);
   }
   const held = new Map<string, KeyAction>();
