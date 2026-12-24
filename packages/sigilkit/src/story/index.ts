@@ -31,6 +31,8 @@ export class InkRunner implements ScriptRunner {
   #resolveSpeaker: (name: string) => string | null;
   #ctx: ScriptContext | null = null;
   #runQueue: Promise<void> = Promise.resolve();
+  /** Bumped by load(), so a run from the replaced session stops when its pending line/question settles. */
+  #generation = 0;
 
   constructor(world: World, json: InkJson, options: InkRunnerOptions = {}) {
     this.#world = world;
@@ -56,19 +58,24 @@ export class InkRunner implements ScriptRunner {
     this.#runQueue = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const generation = this.#generation;
     await previous;
     try {
+      if (generation !== this.#generation) return;
       this.#ctx = ctx;
       this.story.ChoosePathString(path);
       for (;;) {
         while (this.story.canContinue) {
           const raw = this.story.Continue() ?? "";
           const tags = this.story.currentTags ?? [];
+          if (generation !== this.#generation) return;
           await this.#line(raw.trim(), tags);
+          if (generation !== this.#generation) return;
         }
         const choices = this.story.currentChoices;
         if (!choices.length) break;
         const i = await this.#world.ask(choices.map((c) => ({ index: c.index, text: c.text })));
+        if (generation !== this.#generation || i < 0) return;
         this.story.ChooseChoiceIndex(i);
       }
     } finally {
@@ -82,6 +89,7 @@ export class InkRunner implements ScriptRunner {
   }
 
   load(blob: string): void {
+    this.#generation++;
     this.story.state.LoadJson(blob);
   }
 
