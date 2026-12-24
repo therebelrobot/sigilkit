@@ -903,6 +903,14 @@ export class World {
     this.#walkTokenByActor.set(id, walkToken);
     const fromLevel = this.levelOf(id);
     const destLevel = this.#levelForDestination(dest, fromLevel);
+    // A newer walk always takes over: stop any step already in flight, even if this
+    // walk turns out to be a no-op, blocked, or unreachable and resolves false.
+    if (this.#grid.isMoving(id)) {
+      const interruptedAt = this.tileOf(id);
+      this.#grid.stopMovement(id);
+      this.#grid.setPosition(id, interruptedAt, fromLevel);
+      this.#syncActor(id);
+    }
     this.events.emit("walk", { actor: id, to: { x: dest.x, y: dest.y, level: destLevel } });
     this.#walkDestinationByActor.set(id, { x: dest.x, y: dest.y, level: destLevel });
     let roomExited = false;
