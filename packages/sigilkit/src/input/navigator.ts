@@ -81,7 +81,8 @@ export class Navigator {
     const ui = this.world.ui.get();
     // Focus is for gamepad/keyboard play; a pointer user targets things directly.
     if (inputMode.get().mode === "pointer") {
-      if (ui.focus && !this.#manual) this.world.setFocus(null);
+      this.#manual = false;
+      if (ui.focus) this.world.setFocus(null);
       return;
     }
     if (ui.line || ui.choices.length || ui.busy) return;
