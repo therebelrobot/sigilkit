@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defineGame, World } from "../src/core/index";
-import { GamepadController, startKeyboard, type PadSnapshot } from "../src/input/index";
+import { GamepadController, inputMode, setInputMode, startKeyboard, type PadSnapshot } from "../src/input/index";
 
 const game = defineGame({
   title: "t",
@@ -265,6 +265,23 @@ describe("startKeyboard", () => {
       h.w.choose(2);
       expect(await picked).toBe(2);
     } finally {
+      h.stop();
+    }
+  });
+
+  it("reports keyboard mode after pointer input so held keys still walk", async () => {
+    const h = keyboardHarness();
+    try {
+      setInputMode("pointer");
+      h.key("keydown", "q");
+      expect(inputMode.get().mode).toBe("pointer");
+
+      h.key("keydown", "ArrowUp");
+      await h.frames(20);
+      expect(inputMode.get().mode).toBe("keyboard");
+      expect(h.w.tileOf("hero").y).toBeLessThan(14);
+    } finally {
+      setInputMode("gamepad");
       h.stop();
     }
   });

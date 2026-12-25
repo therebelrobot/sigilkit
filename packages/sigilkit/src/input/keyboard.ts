@@ -1,5 +1,5 @@
 import type { Vec2, World } from "../core/index";
-import { Navigator, type NavigatorOptions } from "./navigator";
+import { Navigator, setInputMode, type NavigatorOptions } from "./navigator";
 
 export type KeyAction = "up" | "down" | "left" | "right" | "confirm" | "look" | "next" | "prev" | "cancel";
 
@@ -52,6 +52,7 @@ export function startKeyboard(world: World, options: KeyboardOptions = {}, targe
     const key = e.key.toLowerCase();
     const action = lookup.get(key);
     if (!action) return;
+    setInputMode("keyboard");
     e.preventDefault();
     if (["up", "down", "left", "right"].includes(action)) {
       if (!isHeld(action) && world.ui.get().choices.length && (action === "up" || action === "down"))
