@@ -31,14 +31,19 @@ export class InkRunner implements ScriptRunner {
   #resolveSpeaker: (name: string) => string | null;
   #ctx: ScriptContext | null = null;
   #runQueue: Promise<void> = Promise.resolve();
-  /** Bumped by load(), so a run from the replaced session stops when its pending line/question settles. */
+  /** Bumped by load() and reset(), so a run from the replaced session stops when its pending line/question settles. */
   #generation = 0;
+  /** Story state before any knot runs, restored by reset() for a new game. */
+  #initialState: string;
+  #syncFlagsEnabled: boolean;
 
   constructor(world: World, json: InkJson, options: InkRunnerOptions = {}) {
     this.#world = world;
     this.story = new Story(typeof json === "string" ? json : JSON.stringify(json));
+    this.#initialState = this.story.state.ToJson();
     this.#prefix = options.commandPrefix ?? ">>>";
     this.#resolveSpeaker = options.resolveSpeaker ?? ((name) => this.#defaultSpeaker(name));
+    this.#syncFlagsEnabled = options.syncFlags ?? true;
 
     const bind = (name: string, fn: (...args: never[]) => unknown) =>
       this.story.BindExternalFunction(name, fn as never, true);
@@ -48,7 +53,7 @@ export class InkRunner implements ScriptRunner {
     bind("verb", () => this.#ctx?.verb ?? "");
     bind("held_item", () => this.#ctx?.item ?? "");
 
-    if (options.syncFlags ?? true) this.#syncFlags();
+    if (this.#syncFlagsEnabled) this.#syncFlags();
     world.useScriptRunner(this);
   }
 
@@ -93,6 +98,13 @@ export class InkRunner implements ScriptRunner {
     this.story.state.LoadJson(blob);
   }
 
+  /** Restart from the compiled initial story (a new game), ending any run from the replaced session. */
+  reset(): void {
+    this.#generation++;
+    this.story.state.LoadJson(this.#initialState);
+    if (this.#syncFlagsEnabled) this.#seedFlagsFromWorld();
+  }
+
   async #line(line: string, tags: string[]): Promise<void> {
     if (!line) return;
     if (line.startsWith(this.#prefix)) {
@@ -130,6 +142,13 @@ export class InkRunner implements ScriptRunner {
         this.#world.setFlag(name, plain);
     });
     // Seed Ink from flags the game already has.
+    this.#seedFlagsFromWorld();
+  }
+
+  #seedFlagsFromWorld(): void {
+    const vars = this.story.variablesState as unknown as Record<string, unknown> & {
+      GetVariableWithName(name: string): unknown;
+    };
     for (const [name, value] of Object.entries(this.#world.state.flags)) {
       if (vars.GetVariableWithName(name) !== null) vars[name] = value;
     }
