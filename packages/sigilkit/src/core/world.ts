@@ -986,7 +986,7 @@ export class World {
     const nextLevel = this.#nextLevelOnRoute(currentLevel, destLevel);
     if (!nextLevel) return null;
     const from = this.tileOf(id);
-    const options: { near: TilePos; far: Required<LevelTilePos>; distance: number }[] = [];
+    const options: { near: TilePos; far: Required<LevelTilePos>; distance: number; farBlocked: boolean }[] = [];
     for (const stair of this.layout.stairEnds) {
       let near: TilePos;
       let far: Required<LevelTilePos>;
@@ -1008,9 +1008,10 @@ export class World {
         },
       ).path;
       const reachable = path.length > 0 || (from.x === near.x && from.y === near.y);
-      if (reachable) options.push({ near, far, distance: path.length });
+      if (reachable)
+        options.push({ near, far, distance: path.length, farBlocked: this.#grid.isBlocked(far, far.level) });
     }
-    options.sort((first, second) => first.distance - second.distance);
+    options.sort((first, second) => Number(first.farBlocked) - Number(second.farBlocked) || first.distance - second.distance);
     return options[0] ?? null;
   }
 
