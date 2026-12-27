@@ -802,7 +802,10 @@ export class World {
       const sx = s.x - origin.x;
       const sy = s.y - origin.y;
       const score = (sx * dir.x + sy * dir.y) / (Math.hypot(sx, sy) * len);
-      if (score <= 0.5) continue;
+      // 8-direction steps stay within a tight cone, so a blocked diagonal doesn't slide
+      // sideways. In 4-direction isometric rooms the up/down neighbours sit ~63° off
+      // screen-up/down on screen, so accept any neighbour in the pushed half-plane.
+      if (score <= (diagonals ? 0.5 : 0)) continue;
       const changesLevel = tile.level !== fromLevel;
       // Two tiles can sit at exactly the same screen point in an isometric room: a stair
       // landing and a ground tile behind it share an offset, so the pushed direction scores
