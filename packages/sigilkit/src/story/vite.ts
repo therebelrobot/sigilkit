@@ -17,9 +17,22 @@ export function compileInk(source: string, file?: string): string {
     file ? includeHandler(dirname(file)) : null,
   );
   const compiler = new Compiler(source, options);
-  const story = compiler.Compile();
+  let story: ReturnType<Compiler["Compile"]> | undefined;
+  let compileFailure: unknown;
+  try {
+    story = compiler.Compile();
+  } catch (error) {
+    compileFailure = error;
+  }
   const all = [...new Set([...errors, ...compiler.errors])];
-  if (all.length || !story) throw new Error(`Ink compile failed${file ? ` (${file})` : ""}:\n${all.join("\n")}`);
+  if (all.length || !story) {
+    const detail = all.length
+      ? all.join("\n")
+      : compileFailure instanceof Error
+        ? compileFailure.message
+        : String(compileFailure ?? "unknown error");
+    throw new Error(`Ink compile failed${file ? ` (${file})` : ""}:\n${detail}`);
+  }
   return story.ToJson() ?? "";
 }
 
