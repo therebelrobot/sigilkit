@@ -194,12 +194,9 @@ export class World {
     // Copy the actor table so addActor() can extend it without touching shared content.
     this.game = { ...game, actors: { ...game.actors } };
     this.options = options;
-    this.state = World.initialState(game);
+    if (options.room && !game.rooms[options.room]) throw new Error(`unknown room "${options.room}"`);
+    this.state = World.initialState(game, options.room);
     if (options.spawnPlayer === false) delete this.state.actors[game.player];
-    if (options.room) {
-      if (!game.rooms[options.room]) throw new Error(`unknown room "${options.room}"`);
-      this.state.room = options.room;
-    }
     this.ui = new Store<UiState>({
       line: null,
       choices: [],
@@ -214,7 +211,7 @@ export class World {
     });
   }
 
-  static initialState(game: GameDef): WorldState {
+  static initialState(game: GameDef, startRoomId = game.startRoom): WorldState {
     const actors: Record<string, ActorState> = {};
     for (const room of Object.values(game.rooms)) {
       for (const [id, p] of Object.entries(room.actors ?? {})) {
@@ -228,8 +225,8 @@ export class World {
         };
       }
     }
-    const start = game.rooms[game.startRoom];
-    if (!start) throw new Error(`startRoom "${game.startRoom}" is not defined`);
+    const start = game.rooms[startRoomId];
+    if (!start) throw new Error(`startRoom "${startRoomId}" is not defined`);
     const entry = World.entryFor(start, game.startEntry);
     actors[game.player] = {
       room: start.id,
