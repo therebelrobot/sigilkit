@@ -31,16 +31,38 @@ function includeHandler(root: string) {
   };
 }
 
+/** Register every .ink file reachable through INCLUDE statements, relative to the root file. */
+function watchInkIncludes(
+  source: string,
+  root: string,
+  addWatchFile: (file: string) => void,
+  visited: Set<string>,
+): void {
+  for (const m of source.matchAll(/^\s*INCLUDE\s+(.+?)\s*$/gm)) {
+    const included = resolve(root, m[1]!);
+    if (visited.has(included)) continue;
+    visited.add(included);
+    addWatchFile(included);
+    let includedSource: string;
+    try {
+      includedSource = readFileSync(included, "utf8");
+    } catch {
+      continue;
+    }
+    watchInkIncludes(includedSource, root, addWatchFile, visited);
+  }
+}
+
 /**
  * `import story from "./main.ink"` gives you compiled Ink JSON.
- * INCLUDEd files are resolved relative to the importing .ink file and recompile on change.
+ * INCLUDEd files are resolved relative to the root .ink file, and every file pulled in by INCLUDE is watched for changes.
  */
 export function ink(): Plugin {
   return {
     name: "sigilkit:ink",
     transform(code, id) {
       if (!id.endsWith(".ink")) return null;
-      for (const m of code.matchAll(/^\s*INCLUDE\s+(.+?)\s*$/gm)) this.addWatchFile(resolve(dirname(id), m[1]!));
+      watchInkIncludes(code, dirname(id), (file) => this.addWatchFile(file), new Set([resolve(id)]));
       return { code: `export default ${JSON.stringify(compileInk(code, id))};`, map: null };
     },
   };
