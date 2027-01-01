@@ -51,7 +51,7 @@ The core. No DOM, and no peers.
 | `ActorView` | `id`, `sprite`, `screen`, `depth`, `facing`, `screenFacing`, `moving`, `visible`, `level`, `elevation`, `sortY`, `area`. See [Actors](/docs/actors#actorview-what-the-renderer-draws) |
 | `WorldOptions` | `autoAdvanceMs?`, `room?`, `spawnPlayer?` |
 | `WorldEvents` | Event map for `world.events`. See [events](/docs/games-and-worlds#events) |
-| `ScriptRunner` | `run(path, ctx)`, `save?()`, `load?(blob)` |
+| `ScriptRunner` | `run(path, ctx)`, `save?()`, `load?(blob)`, `reset?()` |
 
 ### World
 

@@ -33,6 +33,8 @@ export interface ScriptRunner {
   run(path: string, ctx: ScriptContext): Promise<void>;
   save?(): string;
   load?(blob: string): void;
+  /** Start over from the story's initial state (when loading a state with no script blob). */
+  reset?(): void;
 }
 
 export interface WorldEvents extends Record<string, unknown> {
@@ -1385,6 +1387,7 @@ export class World {
     this.#busyDepth = 0;
     this.ui.set({ line: null, choices: [], heldItem: null, verb: "walk", busy: false });
     if (state.script !== undefined) this.#runner?.load?.(state.script);
+    else this.#runner?.reset?.();
     this.#enter(state.room);
   }
 
