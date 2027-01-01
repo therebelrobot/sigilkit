@@ -3,7 +3,7 @@ import { builtinCommands, tokenize, type CommandFn } from "./commands";
 import { Emitter, Store } from "./events";
 import { projectionFor, type Projection } from "./projection";
 import { pointInShape, shapeCenter } from "./shapes";
-import { ELEVATION_SORT_BIAS, RoomLayout } from "./levels";
+import { DEFAULT_BASE_LEVEL, ELEVATION_SORT_BIAS, RoomLayout } from "./levels";
 import type {
   ActorPlacement,
   AreaDef,
@@ -33,6 +33,8 @@ export interface ScriptRunner {
   run(path: string, ctx: ScriptContext): Promise<void>;
   save?(): string;
   load?(blob: string): void;
+  /** Start over from the story's initial state (when loading a state with no script blob). */
+  reset?(): void;
 }
 
 export interface WorldEvents extends Record<string, unknown> {
@@ -200,12 +202,9 @@ export class World {
     // Copy the actor table so addActor() can extend it without touching shared content.
     this.game = { ...game, actors: { ...game.actors } };
     this.options = options;
-    this.state = World.initialState(game);
+    if (options.room && !game.rooms[options.room]) throw new Error(`unknown room "${options.room}"`);
+    this.state = World.initialState(game, options.room);
     if (options.spawnPlayer === false) delete this.state.actors[game.player];
-    if (options.room) {
-      if (!game.rooms[options.room]) throw new Error(`unknown room "${options.room}"`);
-      this.state.room = options.room;
-    }
     this.ui = new Store<UiState>({
       line: null,
       choices: [],
@@ -220,7 +219,7 @@ export class World {
     });
   }
 
-  static initialState(game: GameDef): WorldState {
+  static initialState(game: GameDef, startRoomId = game.startRoom): WorldState {
     const actors: Record<string, ActorState> = {};
     for (const room of Object.values(game.rooms)) {
       for (const [id, p] of Object.entries(room.actors ?? {})) {
@@ -235,8 +234,8 @@ export class World {
         };
       }
     }
-    const start = game.rooms[game.startRoom];
-    if (!start) throw new Error(`startRoom "${game.startRoom}" is not defined`);
+    const start = game.rooms[startRoomId];
+    if (!start) throw new Error(`startRoom "${startRoomId}" is not defined`);
     const entry = World.entryFor(start, game.startEntry);
     actors[game.player] = {
       room: start.id,
@@ -813,7 +812,10 @@ export class World {
       const sx = s.x - origin.x;
       const sy = s.y - origin.y;
       const score = (sx * dir.x + sy * dir.y) / (Math.hypot(sx, sy) * len);
-      if (score <= 0.5) continue;
+      // 8-direction steps stay within a tight cone, so a blocked diagonal doesn't slide
+      // sideways. In 4-direction isometric rooms the up/down neighbours sit ~63° off
+      // screen-up/down on screen, so accept any neighbour in the pushed half-plane.
+      if (score <= (diagonals ? 0.5 : 0)) continue;
       const changesLevel = tile.level !== fromLevel;
       // Two tiles can sit at exactly the same screen point in an isometric room: a stair
       // landing and a ground tile behind it share an offset, so the pushed direction scores
@@ -860,7 +862,9 @@ export class World {
           await this.walk(this.player, { ...hotspot.standAt, ...(hotspot.level ? { level: hotspot.level } : {}) });
         if (this.room.id !== roomId) return;
         const c = shapeCenter(hotspot.shape);
-        const center = this.projection.screenToTile(c.x, c.y);
+        const hotspotLevel = hotspot.level ?? this.layout.baseLevel;
+        const levelElevation = this.layout.hasLevel(hotspotLevel) ? this.layout.level(hotspotLevel).elevation : 0;
+        const center = this.projection.screenToTile(c.x, c.y + levelElevation);
         this.face(this.player, hotspot.face ?? facingToward(this.tileOf(this.player), center));
       } else if (actor) {
         const there = this.tileOf(targetId);
@@ -997,7 +1001,7 @@ export class World {
     const nextLevel = this.#nextLevelOnRoute(currentLevel, destLevel);
     if (!nextLevel) return null;
     const from = this.tileOf(id);
-    const options: { near: TilePos; far: Required<LevelTilePos>; distance: number }[] = [];
+    const options: { near: TilePos; far: Required<LevelTilePos>; distance: number; farBlocked: boolean }[] = [];
     for (const stair of this.layout.stairEnds) {
       let near: TilePos;
       let far: Required<LevelTilePos>;
@@ -1019,9 +1023,10 @@ export class World {
         },
       ).path;
       const reachable = path.length > 0 || (from.x === near.x && from.y === near.y);
-      if (reachable) options.push({ near, far, distance: path.length });
+      if (reachable)
+        options.push({ near, far, distance: path.length, farBlocked: this.#grid.isBlocked(far, far.level) });
     }
-    options.sort((first, second) => first.distance - second.distance);
+    options.sort((first, second) => Number(first.farBlocked) - Number(second.farBlocked) || first.distance - second.distance);
     return options[0] ?? null;
   }
 
@@ -1098,6 +1103,21 @@ export class World {
     return finished;
   }
 
+  /** Shortest path length from `from` to `to` for an actor on a level, or null when unreachable. */
+  #pathLength(id: string, from: TilePos, to: TilePos, level: string): number | null {
+    if (from.x === to.x && from.y === to.y) return 0;
+    const path = this.#grid.findShortestPath(
+      { position: from, charLayer: level },
+      { position: to, charLayer: level },
+      {
+        numberOfDirections: (this.room.directions ?? 4) as unknown as NumberOfDirections,
+        ignoredChars: [id],
+        isPositionAllowed: (position, charLayer) => this.fits(id, position, charLayer ?? level),
+      },
+    ).path;
+    return path.length ? path.length : null;
+  }
+
   /** Pathfind within one level. */
   #walkOnLevel(id: string, dest: TilePos, level: string): Promise<boolean> {
     const from = this.tileOf(id);
@@ -1109,14 +1129,31 @@ export class World {
       }
       return Promise.resolve(true);
     }
-    // Walking "to" an occupied tile (an NPC, a prop) means walking next to it. If we're
+    // Walking "to" an occupied tile (an NPC) means walking next to it. If we're
     // already beside it there's nothing to do; grid-engine would otherwise never finish.
     let to: TilePos = { x: dest.x, y: dest.y };
+    let destinationBlocked = false;
+    let destinationOccupied = false;
     if (this.#grid.isBlocked(to, level)) {
+      destinationBlocked = true;
+      destinationOccupied = this.#grid.getCharactersAt(to, level).length > 0;
       if (this.#adjacent(from, to)) return Promise.resolve(false);
-      const beside = this.#freeNeighbours(to, level, id).sort(
-        (a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y),
-      )[0];
+      const neighbours = this.#freeNeighbours(to, level, id);
+      // Prefer a side the actor can actually reach; the nearest side in a straight line may be
+      // walled off, which would stop the walk short (or beside the wrong wall) even when another
+      // side is reachable around.
+      const reachable = neighbours
+        .map((neighbour) => ({ neighbour, distance: this.#pathLength(id, from, neighbour, level) }))
+        .filter((route): route is { neighbour: TilePos; distance: number } => route.distance !== null)
+        .sort(
+          (first, second) =>
+            first.distance - second.distance ||
+            Math.hypot(first.neighbour.x - from.x, first.neighbour.y - from.y) -
+              Math.hypot(second.neighbour.x - from.x, second.neighbour.y - from.y),
+        )[0]?.neighbour;
+      const beside =
+        reachable ??
+        neighbours.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
       if (beside) to = beside;
     }
     // Nowhere nearer to go (the target is cut off and we're already as close as we can get):
@@ -1151,8 +1188,9 @@ export class World {
           const at = this.#grid.getPosition(id);
           this.#syncActor(id);
           // grid-engine reports "SUCCESS" on reaching the closest reachable tile too,
-          // so arrival is judged by where the actor actually ended up.
-          resolve(at.x === to.x && at.y === to.y);
+          // so arrival is judged by where the actor actually ended up. A blocked tile that
+          // isn't occupied by an actor was never reached, even if we walked beside it.
+          resolve((!destinationBlocked || destinationOccupied) && at.x === to.x && at.y === to.y);
         });
     });
   }
@@ -1166,8 +1204,18 @@ export class World {
     return this.layout.levels.find((level) => this.layout.walkable(level.id, dest.x, dest.y))?.id ?? currentLevel;
   }
 
+  #assertKnownLevel(room: RoomDef | undefined, level: string): void {
+    if (!room) return;
+    const known =
+      room.id === this.room?.id && this.layout
+        ? this.layout.hasLevel(level)
+        : level === (room.baseLevel ?? DEFAULT_BASE_LEVEL) || (room.levels ?? []).some((roomLevel) => roomLevel.id === level);
+    if (!known) throw new Error(`room "${room.id}" has no level "${level}"`);
+  }
+
   /** Add an actor at runtime (remote players, spawned NPCs), replacing any actor with the same id. */
   addActor(id: string, def: import("./types").ActorDef, at: ActorPlacement, room = this.room.id): void {
+    if (at.level !== undefined) this.#assertKnownLevel(this.game.rooms[room], at.level);
     const facing = at.facing === undefined ? "down" : assertFacing(at.facing, `actor "${id}"`);
     if (this.state.actors[id] || this.#grid.hasCharacter(id)) this.#cancelActorWalk(id);
     if (this.#grid.hasCharacter(id)) {
@@ -1234,9 +1282,10 @@ export class World {
 
   /** Put an actor on a tile instantly. `at.level` moves it between floors; omitted, it stays on its own. */
   place(id: string, at: LevelTilePos): void {
-    this.#cancelActorWalk(id);
     const a = this.#actor(id);
     const level = at.level ?? (a.room === this.room.id ? this.levelOf(id) : a.level);
+    if (at.level !== undefined) this.#assertKnownLevel(a.room ? this.game.rooms[a.room] : undefined, at.level);
+    this.#cancelActorWalk(id);
     a.x = at.x;
     a.y = at.y;
     if (level) a.level = level;
@@ -1396,6 +1445,7 @@ export class World {
     this.#busyDepth = 0;
     this.ui.set({ line: null, choices: [], heldItem: null, verb: "walk", busy: false });
     if (state.script !== undefined) this.#runner?.load?.(state.script);
+    else this.#runner?.reset?.();
     this.#enter(state.room);
   }
 

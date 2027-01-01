@@ -45,4 +45,4 @@ world.events.on("roomChanged", () => save(world.serialize()));
 
 ## Initial state
 
-`World.initialState(game)` builds the state a new game starts from, without creating a world. It's useful for "new game" screens and for comparing saves.
+`World.initialState(game)` builds the state a new game starts from, without creating a world. It's useful for "new game" screens and for comparing saves. Loading it resets the script runner (for `InkRunner`, Ink variables and visit counts start fresh and stale runs stop).
