@@ -33,6 +33,8 @@ export class InkRunner implements ScriptRunner {
   #runQueue: Promise<void> = Promise.resolve();
   /** Bumped by load() and reset(), so a run from the replaced session stops when its pending line/question settles. */
   #generation = 0;
+  /** Settles the command a run is awaiting when load() or reset() replaces the session. */
+  #cancelCommand: (() => void) | null = null;
   /** Story state before any knot runs, restored by reset() for a new game. */
   #initialState: string;
   #syncFlagsEnabled: boolean;
@@ -74,7 +76,7 @@ export class InkRunner implements ScriptRunner {
           const raw = this.story.Continue() ?? "";
           const tags = this.story.currentTags ?? [];
           if (generation !== this.#generation) return;
-          await this.#line(raw.trim(), tags);
+          await this.#line(raw.trim(), tags, generation);
           if (generation !== this.#generation) return;
         }
         const choices = this.story.currentChoices;
@@ -95,20 +97,24 @@ export class InkRunner implements ScriptRunner {
 
   load(blob: string): void {
     this.#generation++;
+    this.#cancelCommand?.();
+    this.#cancelCommand = null;
     this.story.state.LoadJson(blob);
   }
 
   /** Restart from the compiled initial story (a new game), ending any run from the replaced session. */
   reset(): void {
     this.#generation++;
+    this.#cancelCommand?.();
+    this.#cancelCommand = null;
     this.story.state.LoadJson(this.#initialState);
     if (this.#syncFlagsEnabled) this.#seedFlagsFromWorld();
   }
 
-  async #line(line: string, tags: string[]): Promise<void> {
+  async #line(line: string, tags: string[], generation: number): Promise<void> {
     if (!line) return;
     if (line.startsWith(this.#prefix)) {
-      await this.#world.command(line.slice(this.#prefix.length));
+      await this.#command(line.slice(this.#prefix.length), generation);
       return;
     }
     const m = /^([^:\s][^:]{0,40}):\s+(.+)$/.exec(line);
@@ -116,6 +122,29 @@ export class InkRunner implements ScriptRunner {
     // Only treat "X:" as a speaker if X is a known actor, so "Note: ..." stays narration.
     if (m && speaker) await this.#world.say(speaker, m[2]!, tags);
     else await this.#world.say(null, line, tags);
+  }
+
+  /** Await a command, but stop waiting if load() replaces the session first. */
+  async #command(line: string, generation: number): Promise<void> {
+    const command = this.#world.command(line);
+    let cancel!: () => void;
+    const cancelled = new Promise<"cancelled">((resolve) => {
+      cancel = () => resolve("cancelled");
+      if (generation !== this.#generation) resolve("cancelled");
+      else this.#cancelCommand = cancel;
+    });
+    // Watch both outcomes so a command that rejects after cancellation isn't an unhandled rejection.
+    const outcome = command.then(
+      () => ({ ok: true as const }),
+      (error: unknown) => ({ ok: false as const, error }),
+    );
+    try {
+      const result = await Promise.race([outcome, cancelled]);
+      if (result === "cancelled") return;
+      if (!result.ok) throw result.error;
+    } finally {
+      if (this.#cancelCommand === cancel) this.#cancelCommand = null;
+    }
   }
 
   #defaultSpeaker(name: string): string | null {
