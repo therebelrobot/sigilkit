@@ -31,6 +31,8 @@ export class InkRunner implements ScriptRunner {
   #resolveSpeaker: (name: string) => string | null;
   #ctx: ScriptContext | null = null;
   #runQueue: Promise<void> = Promise.resolve();
+  /** True while a command is being invoked synchronously, so a handler it starts can run re-entrantly. */
+  #dispatchingCommand = false;
   /** Bumped by load() and reset(), so a run from the replaced session stops when its pending line/question settles. */
   #generation = 0;
   /** Settles the command a run is awaiting when load() or reset() replaces the session. */
@@ -60,34 +62,60 @@ export class InkRunner implements ScriptRunner {
   }
 
   async run(path: string, ctx: ScriptContext): Promise<void> {
+    const generation = this.#generation;
+    // A command can start another Ink handler (a room's Ink onEnter from `>>> goto`, or
+    // a custom command that runs a handler) while this run waits for the command. Waiting
+    // on the run queue would deadlock on ourselves, so run it nested and restore our place
+    // in the story afterwards.
+    if (this.#dispatchingCommand) {
+      if (generation !== this.#generation) return;
+      const outerState = JSON.parse(this.story.state.ToJson()) as Record<string, unknown>;
+      const outerContext = this.#ctx;
+      try {
+        await this.#runStory(path, ctx, generation);
+      } finally {
+        if (generation === this.#generation) {
+          const nestedState = JSON.parse(this.story.state.ToJson()) as Record<string, unknown>;
+          // Keep the outer knot's callstack and output, but not the globals and visit counts it changed.
+          for (const key of ["variablesState", "visitCounts", "turnIndices", "turnIdx", "storySeed", "previousRandom"])
+            outerState[key] = nestedState[key];
+          this.story.state.LoadJson(JSON.stringify(outerState));
+        }
+        this.#ctx = outerContext;
+      }
+      return;
+    }
     const previous = this.#runQueue;
     let release!: () => void;
     this.#runQueue = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const generation = this.#generation;
     await previous;
     try {
       if (generation !== this.#generation) return;
-      this.#ctx = ctx;
-      this.story.ChoosePathString(path);
-      for (;;) {
-        while (this.story.canContinue) {
-          const raw = this.story.Continue() ?? "";
-          const tags = this.story.currentTags ?? [];
-          if (generation !== this.#generation) return;
-          await this.#line(raw.trim(), tags, generation);
-          if (generation !== this.#generation) return;
-        }
-        const choices = this.story.currentChoices;
-        if (!choices.length) break;
-        const i = await this.#world.ask(choices.map((c) => ({ index: c.index, text: c.text })));
-        if (generation !== this.#generation || i < 0) return;
-        this.story.ChooseChoiceIndex(i);
-      }
+      await this.#runStory(path, ctx, generation);
     } finally {
       this.#ctx = null;
       release();
+    }
+  }
+
+  async #runStory(path: string, ctx: ScriptContext, generation: number): Promise<void> {
+    this.#ctx = ctx;
+    this.story.ChoosePathString(path);
+    for (;;) {
+      while (this.story.canContinue) {
+        const raw = this.story.Continue() ?? "";
+        const tags = this.story.currentTags ?? [];
+        if (generation !== this.#generation) return;
+        await this.#line(raw.trim(), tags, generation);
+        if (generation !== this.#generation) return;
+      }
+      const choices = this.story.currentChoices;
+      if (!choices.length) break;
+      const i = await this.#world.ask(choices.map((c) => ({ index: c.index, text: c.text })));
+      if (generation !== this.#generation || i < 0) return;
+      this.story.ChooseChoiceIndex(i);
     }
   }
 
@@ -126,7 +154,14 @@ export class InkRunner implements ScriptRunner {
 
   /** Await a command, but stop waiting if load() replaces the session first. */
   async #command(line: string, generation: number): Promise<void> {
-    const command = this.#world.command(line);
+    const wasDispatching = this.#dispatchingCommand;
+    this.#dispatchingCommand = true;
+    let command: Promise<void>;
+    try {
+      command = this.#world.command(line);
+    } finally {
+      this.#dispatchingCommand = wasDispatching;
+    }
     let cancel!: () => void;
     const cancelled = new Promise<"cancelled">((resolve) => {
       cancel = () => resolve("cancelled");
