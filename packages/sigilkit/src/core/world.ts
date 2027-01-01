@@ -1092,6 +1092,21 @@ export class World {
     return finished;
   }
 
+  /** Shortest path length from `from` to `to` for an actor on a level, or null when unreachable. */
+  #pathLength(id: string, from: TilePos, to: TilePos, level: string): number | null {
+    if (from.x === to.x && from.y === to.y) return 0;
+    const path = this.#grid.findShortestPath(
+      { position: from, charLayer: level },
+      { position: to, charLayer: level },
+      {
+        numberOfDirections: (this.room.directions ?? 4) as unknown as NumberOfDirections,
+        ignoredChars: [id],
+        isPositionAllowed: (position, charLayer) => this.fits(id, position, charLayer ?? level),
+      },
+    ).path;
+    return path.length ? path.length : null;
+  }
+
   /** Pathfind within one level. */
   #walkOnLevel(id: string, dest: TilePos, level: string): Promise<boolean> {
     const from = this.tileOf(id);
@@ -1112,9 +1127,22 @@ export class World {
       destinationBlocked = true;
       destinationOccupied = this.#grid.getCharactersAt(to, level).length > 0;
       if (this.#adjacent(from, to)) return Promise.resolve(false);
-      const beside = this.#freeNeighbours(to, level, id).sort(
-        (a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y),
-      )[0];
+      const neighbours = this.#freeNeighbours(to, level, id);
+      // Prefer a side the actor can actually reach; the nearest side in a straight line may be
+      // walled off, which would stop the walk short (or beside the wrong wall) even when another
+      // side is reachable around.
+      const reachable = neighbours
+        .map((neighbour) => ({ neighbour, distance: this.#pathLength(id, from, neighbour, level) }))
+        .filter((route): route is { neighbour: TilePos; distance: number } => route.distance !== null)
+        .sort(
+          (first, second) =>
+            first.distance - second.distance ||
+            Math.hypot(first.neighbour.x - from.x, first.neighbour.y - from.y) -
+              Math.hypot(second.neighbour.x - from.x, second.neighbour.y - from.y),
+        )[0]?.neighbour;
+      const beside =
+        reachable ??
+        neighbours.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
       if (beside) to = beside;
     }
     // Nowhere nearer to go (the target is cut off and we're already as close as we can get):
