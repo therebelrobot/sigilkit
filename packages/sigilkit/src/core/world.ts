@@ -854,7 +854,9 @@ export class World {
           await this.walk(this.player, { ...hotspot.standAt, ...(hotspot.level ? { level: hotspot.level } : {}) });
         if (this.room.id !== roomId) return;
         const c = shapeCenter(hotspot.shape);
-        const center = this.projection.screenToTile(c.x, c.y);
+        const hotspotLevel = hotspot.level ?? this.layout.baseLevel;
+        const levelElevation = this.layout.hasLevel(hotspotLevel) ? this.layout.level(hotspotLevel).elevation : 0;
+        const center = this.projection.screenToTile(c.x, c.y + levelElevation);
         this.face(this.player, hotspot.face ?? facingToward(this.tileOf(this.player), center));
       } else if (actor) {
         const there = this.tileOf(targetId);
