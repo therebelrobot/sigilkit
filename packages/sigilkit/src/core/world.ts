@@ -80,6 +80,12 @@ const DELTA_BY_FACING = Object.fromEntries(
 const SCREEN_FACINGS: Facing[] = ["right", "down-right", "down", "down-left", "left", "up-left", "up", "up-right"];
 const VALID_FACINGS = Object.keys(DELTA_BY_FACING) as Facing[];
 
+function assertFacing(value: unknown, where?: string): Facing {
+  if (!VALID_FACINGS.includes(value as Facing))
+    throw new Error(`${where ? `${where}: ` : ""}unknown facing "${String(value)}" (expected one of: ${VALID_FACINGS.join(", ")})`);
+  return value as Facing;
+}
+
 /** Grid-space facing of a one-step move. */
 export function facingOfStep(dx: number, dy: number): Facing {
   return FACING_BY_DELTA[`${Math.sign(dx)},${Math.sign(dy)}`] ?? "down";
@@ -217,11 +223,12 @@ export class World {
     const actors: Record<string, ActorState> = {};
     for (const room of Object.values(game.rooms)) {
       for (const [id, p] of Object.entries(room.actors ?? {})) {
+        const facing = assertFacing(p.facing ?? "down", `room "${room.id}" actor "${id}"`);
         actors[id] ??= {
           room: room.id,
           x: p.at.x,
           y: p.at.y,
-          facing: p.facing ?? "down",
+          facing,
           visible: true,
           ...(p.level ? { level: p.level } : {}),
         };
@@ -242,9 +249,13 @@ export class World {
   }
 
   static entryFor(room: RoomDef, entry?: string): ActorPlacement {
-    if (entry && room.entries?.[entry]) return room.entries[entry];
-    const first = room.entries && Object.values(room.entries)[0];
-    if (first) return first;
+    const checked = (name: string, placement: ActorPlacement): ActorPlacement => {
+      if (placement.facing !== undefined) assertFacing(placement.facing, `room "${room.id}" entry "${name}"`);
+      return placement;
+    };
+    if (entry && room.entries?.[entry]) return checked(entry, room.entries[entry]);
+    const first = room.entries && Object.entries(room.entries)[0];
+    if (first) return checked(first[0], first[1]);
     // First walkable tile as a last resort.
     for (let y = 0; y < room.walkmap.length; y++) {
       const x = room.walkmap[y]!.indexOf(".");
@@ -1205,6 +1216,7 @@ export class World {
   /** Add an actor at runtime (remote players, spawned NPCs), replacing any actor with the same id. */
   addActor(id: string, def: import("./types").ActorDef, at: ActorPlacement, room = this.room.id): void {
     if (at.level !== undefined) this.#assertKnownLevel(this.game.rooms[room], at.level);
+    const facing = at.facing === undefined ? "down" : assertFacing(at.facing, `actor "${id}"`);
     if (this.state.actors[id] || this.#grid.hasCharacter(id)) this.#cancelActorWalk(id);
     if (this.#grid.hasCharacter(id)) {
       this.#grid.removeCharacter(id);
@@ -1215,7 +1227,7 @@ export class World {
       room,
       x: at.at.x,
       y: at.at.y,
-      facing: at.facing ?? "down",
+      facing,
       visible: true,
       ...(at.level ? { level: at.level } : {}),
     };
@@ -1224,7 +1236,7 @@ export class World {
         id,
         charLayer: this.levelOf(id),
         startPosition: at.at,
-        facingDirection: (at.facing ?? "down") as unknown as Direction,
+        facingDirection: facing as unknown as Direction,
         speed: def.speed ?? 4,
       });
     }
@@ -1265,9 +1277,7 @@ export class World {
   face(id: string, facing: Facing): void {
     const a = this.state.actors[id];
     if (!a) return;
-    if (!VALID_FACINGS.includes(facing))
-      throw new Error(`unknown facing "${String(facing)}" (expected one of: ${VALID_FACINGS.join(", ")})`);
-    a.facing = facing;
+    a.facing = assertFacing(facing);
   }
 
   /** Put an actor on a tile instantly. `at.level` moves it between floors; omitted, it stays on its own. */
@@ -1375,8 +1385,8 @@ export class World {
   async goto(roomId: string, entry?: string): Promise<void> {
     const room = this.game.rooms[roomId];
     if (!room) throw new Error(`unknown room "${roomId}"`);
-    this.#leave();
     const p = World.entryFor(room, entry);
+    this.#leave();
     const player = this.#actor(this.player);
     Object.assign(player, { room: roomId, x: p.at.x, y: p.at.y, facing: p.facing ?? player.facing });
     if (p.level) player.level = p.level;
@@ -1426,6 +1436,7 @@ export class World {
   }
 
   load(state: WorldState): void {
+    for (const [id, actor] of Object.entries(state.actors)) assertFacing(actor.facing, `actor "${id}"`);
     this.state = structuredClone(state);
     this.#timers.length = 0;
     this.#drainLines();
