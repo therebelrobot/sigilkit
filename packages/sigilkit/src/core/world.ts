@@ -1134,7 +1134,12 @@ export class World {
       const reachable = neighbours
         .map((neighbour) => ({ neighbour, distance: this.#pathLength(id, from, neighbour, level) }))
         .filter((route): route is { neighbour: TilePos; distance: number } => route.distance !== null)
-        .sort((first, second) => first.distance - second.distance)[0]?.neighbour;
+        .sort(
+          (first, second) =>
+            first.distance - second.distance ||
+            Math.hypot(first.neighbour.x - from.x, first.neighbour.y - from.y) -
+              Math.hypot(second.neighbour.x - from.x, second.neighbour.y - from.y),
+        )[0]?.neighbour;
       const beside =
         reachable ??
         neighbours.sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
