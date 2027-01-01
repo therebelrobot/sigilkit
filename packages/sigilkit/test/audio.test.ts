@@ -120,6 +120,26 @@ describe("AudioDirector music ducking", () => {
     expect(duckGain.scheduledTargets.at(-1)).toBeCloseTo(0.8);
   });
 
+  it("ducks music under a dialog line already showing when constructed, then restores", () => {
+    const world = new World(game);
+    world.start();
+    void world.say("hero", "hello");
+    new AudioDirector(world, { resolve: (key) => key, duck: 0.5 });
+    const duckGain = duckGainOf();
+
+    expect(duckGain.scheduledTargets.at(-1)).toBeCloseTo(0.5);
+
+    world.advance();
+    expect(duckGain.scheduledTargets.at(-1)).toBe(1);
+  });
+
+  it("leaves the duck gain alone when constructed with no dialog line showing", () => {
+    const world = new World(game);
+    world.start();
+    new AudioDirector(world, { resolve: (key) => key });
+    expect(duckGainOf().scheduledTargets).toEqual([]);
+  });
+
   it("skips rescheduling tiny changes, but always lands exactly on full volume", () => {
     const world = new World(game);
     const audio = new AudioDirector(world, { resolve: (key) => key });

@@ -42,6 +42,7 @@ export class AudioDirector {
       world.events.on("sfx", ({ key }) => void this.sfx(key).catch(this.#warn)),
       world.ui.subscribe(() => this.duckMusic("dialog", world.ui.get().line !== null ? this.#opts.duck : 1)),
     );
+    this.duckMusic("dialog", world.ui.get().line !== null ? this.#opts.duck : 1);
     if (world.room?.music) void this.music(world.room.music).catch(this.#warn);
   }
 
