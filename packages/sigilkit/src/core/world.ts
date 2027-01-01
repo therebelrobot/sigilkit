@@ -1103,10 +1103,14 @@ export class World {
       }
       return Promise.resolve(true);
     }
-    // Walking "to" an occupied tile (an NPC, a prop) means walking next to it. If we're
+    // Walking "to" an occupied tile (an NPC) means walking next to it. If we're
     // already beside it there's nothing to do; grid-engine would otherwise never finish.
     let to: TilePos = { x: dest.x, y: dest.y };
+    let destinationBlocked = false;
+    let destinationOccupied = false;
     if (this.#grid.isBlocked(to, level)) {
+      destinationBlocked = true;
+      destinationOccupied = this.#grid.getCharactersAt(to, level).length > 0;
       if (this.#adjacent(from, to)) return Promise.resolve(false);
       const beside = this.#freeNeighbours(to, level, id).sort(
         (a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y),
@@ -1145,8 +1149,9 @@ export class World {
           const at = this.#grid.getPosition(id);
           this.#syncActor(id);
           // grid-engine reports "SUCCESS" on reaching the closest reachable tile too,
-          // so arrival is judged by where the actor actually ended up.
-          resolve(at.x === to.x && at.y === to.y);
+          // so arrival is judged by where the actor actually ended up. A blocked tile that
+          // isn't occupied by an actor was never reached, even if we walked beside it.
+          resolve((!destinationBlocked || destinationOccupied) && at.x === to.x && at.y === to.y);
         });
     });
   }
