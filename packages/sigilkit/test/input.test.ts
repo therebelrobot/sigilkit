@@ -63,6 +63,29 @@ describe("GamepadController", () => {
     expect(w.ui.get().focus).not.toBeNull();
   });
 
+  it("clears manually cycled focus when the player switches to a pointer", async () => {
+    const w = new World(game);
+    w.start();
+    const ctl = new GamepadController(w);
+    await frames(w, ctl, pad(), 1);
+    expect(w.ui.get().focus).toBe("near");
+
+    await frames(w, ctl, pad({ rb: 1 }), 1);
+    await frames(w, ctl, pad(), 1);
+    expect(w.ui.get().focus).toBe("far");
+
+    setInputMode("pointer");
+    try {
+      await frames(w, ctl, pad(), 1);
+      expect(w.ui.get().focus).toBeNull();
+    } finally {
+      setInputMode("gamepad");
+    }
+
+    await frames(w, ctl, pad(), 1);
+    expect(w.ui.get().focus).toBe("near");
+  });
+
   it("A acts on focus, X looks, and game hooks can consume buttons", async () => {
     const w = new World(game);
     w.start();
