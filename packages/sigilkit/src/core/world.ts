@@ -3,7 +3,7 @@ import { builtinCommands, tokenize, type CommandFn } from "./commands";
 import { Emitter, Store } from "./events";
 import { projectionFor, type Projection } from "./projection";
 import { pointInShape, shapeCenter } from "./shapes";
-import { ELEVATION_SORT_BIAS, RoomLayout } from "./levels";
+import { DEFAULT_BASE_LEVEL, ELEVATION_SORT_BIAS, RoomLayout } from "./levels";
 import type {
   ActorPlacement,
   AreaDef,
@@ -1160,8 +1160,18 @@ export class World {
     return this.layout.levels.find((level) => this.layout.walkable(level.id, dest.x, dest.y))?.id ?? currentLevel;
   }
 
+  #assertKnownLevel(room: RoomDef | undefined, level: string): void {
+    if (!room) return;
+    const known =
+      room.id === this.room?.id && this.layout
+        ? this.layout.hasLevel(level)
+        : level === (room.baseLevel ?? DEFAULT_BASE_LEVEL) || (room.levels ?? []).some((roomLevel) => roomLevel.id === level);
+    if (!known) throw new Error(`room "${room.id}" has no level "${level}"`);
+  }
+
   /** Add an actor at runtime (remote players, spawned NPCs), replacing any actor with the same id. */
   addActor(id: string, def: import("./types").ActorDef, at: ActorPlacement, room = this.room.id): void {
+    if (at.level !== undefined) this.#assertKnownLevel(this.game.rooms[room], at.level);
     if (this.state.actors[id] || this.#grid.hasCharacter(id)) this.#cancelActorWalk(id);
     if (this.#grid.hasCharacter(id)) {
       this.#grid.removeCharacter(id);
@@ -1229,9 +1239,10 @@ export class World {
 
   /** Put an actor on a tile instantly. `at.level` moves it between floors; omitted, it stays on its own. */
   place(id: string, at: LevelTilePos): void {
-    this.#cancelActorWalk(id);
     const a = this.#actor(id);
     const level = at.level ?? (a.room === this.room.id ? this.levelOf(id) : a.level);
+    if (at.level !== undefined) this.#assertKnownLevel(a.room ? this.game.rooms[a.room] : undefined, at.level);
+    this.#cancelActorWalk(id);
     a.x = at.x;
     a.y = at.y;
     if (level) a.level = level;
