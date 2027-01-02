@@ -1,6 +1,7 @@
 import { Emitter, type World } from "../core/index";
 import PartySocket from "partysocket";
 import { isPlayerId, type ClientMessage, type ServerMessage } from "./protocol";
+import { arrivalQuery } from "./arrival";
 
 export interface ConnectOptions {
   /** Worker host, e.g. "game.example.com" or "localhost:8787". */
@@ -39,10 +40,7 @@ export function connect(world: World, opts: ConnectOptions): NetSession {
   let self: string | null = null;
 
   const partyRoom = () => (opts.instance ? `${opts.instance}~${world.room.id}` : world.room.id);
-  const query = async () => {
-    const at = world.tileOf(world.player);
-    return { ...(await opts.query?.()), x: String(at.x), y: String(at.y) };
-  };
+  const query = async () => ({ ...(await opts.query?.()), ...arrivalQuery(world) });
 
   const socket = new PartySocket({ host: opts.host, party: opts.party ?? "rooms", room: partyRoom(), query });
   const send = (m: ClientMessage) => socket.send(JSON.stringify(m));

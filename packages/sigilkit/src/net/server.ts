@@ -1,6 +1,7 @@
 import { World, type GameDef, type LevelTilePos } from "../core/index";
 import { routePartykitRequest, Server, type Connection, type ConnectionContext } from "partyserver";
 import type { AuthVerifier } from "./auth";
+import { resolveArrival } from "./arrival";
 import { IDENTITY_HEADER, isPlayerId, parseClientMessage, PLAYER_PREFIX, type ActorSnapshot, type Identity, type ServerMessage } from "./protocol";
 
 export interface RoomServerOptions {
@@ -72,14 +73,8 @@ export class RoomServer extends Server {
     }
     conn.setState({ id, name: who.name, budget: 0, window: 0 });
 
-    const params = new URL(ctx.request.url).searchParams;
-    const x = Number(params.get("x"));
-    const y = Number(params.get("y"));
-    // Arrive where the client's own world put you if that's a free, walkable tile; else at an entry.
-    const at =
-      Number.isInteger(x) && Number.isInteger(y) && this.world.walkmap.walkable(x, y)
-        ? { at: { x, y } }
-        : World.entryFor(this.world.room, params.get("entry") ?? undefined);
+    // Arrive where the client's own world put you if that's a free, walkable tile on its level; else at an entry.
+    const at = resolveArrival(this.world, new URL(ctx.request.url).searchParams);
     if (this.world.state.actors[id]) this.world.removeActor(id);
     // Players move like the single-player character (speed, hitbox) so client prediction matches.
     const { verbs: _verbs, ...template } = this.world.game.actors[this.world.game.player] ?? { name: "", sprite: "player" };
