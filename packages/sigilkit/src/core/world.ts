@@ -983,8 +983,11 @@ export class World {
     while (isCurrent() && this.levelOf(id) !== destLevel) {
       const stair = this.#nextStairToward(id, destLevel);
       if (!stair) return false;
-      const arrivedAtStair = await this.#walkOnLevel(id, stair.near, this.levelOf(id));
+      const stairLevel = this.levelOf(id);
+      const arrivedAtStair = await this.#walkOnLevel(id, stair.near, stairLevel);
       if (!arrivedAtStair || !isCurrent()) return false;
+      const atStair = this.tileOf(id);
+      if (atStair.x !== stair.near.x || atStair.y !== stair.near.y || this.levelOf(id) !== stairLevel) return false;
       const climbed = await this.#climb(id, stair.far);
       if (!climbed) return false;
     }
@@ -1002,7 +1005,7 @@ export class World {
     const nextLevel = this.#nextLevelOnRoute(currentLevel, destLevel);
     if (!nextLevel) return null;
     const from = this.tileOf(id);
-    const options: { near: TilePos; far: Required<LevelTilePos>; distance: number; farBlocked: boolean }[] = [];
+    const options: { near: TilePos; far: Required<LevelTilePos>; distance: number; nearBlocked: boolean; farBlocked: boolean }[] = [];
     for (const stair of this.layout.stairEnds) {
       let near: TilePos;
       let far: Required<LevelTilePos>;
@@ -1025,9 +1028,20 @@ export class World {
       ).path;
       const reachable = path.length > 0 || (from.x === near.x && from.y === near.y);
       if (reachable)
-        options.push({ near, far, distance: path.length, farBlocked: this.#grid.isBlocked(far, far.level) });
+        options.push({
+          near,
+          far,
+          distance: path.length,
+          nearBlocked: this.#grid.getCharactersAt(near, currentLevel).some((other) => other !== id),
+          farBlocked: this.#grid.isBlocked(far, far.level),
+        });
     }
-    options.sort((first, second) => Number(first.farBlocked) - Number(second.farBlocked) || first.distance - second.distance);
+    options.sort(
+      (first, second) =>
+        Number(first.nearBlocked) - Number(second.nearBlocked) ||
+        Number(first.farBlocked) - Number(second.farBlocked) ||
+        first.distance - second.distance,
+    );
     return options[0] ?? null;
   }
 
