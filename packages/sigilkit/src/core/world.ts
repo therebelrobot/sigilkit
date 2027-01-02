@@ -869,9 +869,13 @@ export class World {
         this.face(this.player, hotspot.face ?? facingToward(this.tileOf(this.player), center));
       } else if (actor) {
         const there = this.tileOf(targetId);
+        const thereLevel = this.levelOf(targetId);
         // The actor occupies its tile, so CLOSEST_REACHABLE stops beside it.
-        await this.walk(this.player, { ...there, level: this.levelOf(targetId) });
+        await this.walk(this.player, { ...there, level: thereLevel });
         if (session !== this.#busyEpoch || this.room.id !== roomId) return;
+        if (this.game.actors[targetId] !== actor || this.state.actors[targetId]?.room !== this.room.id) return;
+        const now = this.tileOf(targetId);
+        if (now.x !== there.x || now.y !== there.y || this.levelOf(targetId) !== thereLevel) return;
         this.face(this.player, facingToward(this.tileOf(this.player), there));
         this.face(targetId, facingToward(there, this.tileOf(this.player)));
       }
