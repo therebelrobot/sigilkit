@@ -84,7 +84,7 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "grid-engine": "^2.52.1"
+    "grid-engine": "^2.55.1"
   },
   "peerDependencies": {
     "inkjs": "^2.4.0",
